@@ -10,7 +10,7 @@ estatico byte[65536] pilha;
 
 nulo pintar(longo cor) {
     limpar_tela(cor);
-    atualizar_tela();
+    att_tela();
 }
 
 nulo principal() {
@@ -26,6 +26,11 @@ nulo principal() {
     con_iniciar();
     
     con_tex_em("Teste de escrita", 50, 50);
+    
+    gic_config();
+    temporizador_config();
+    irq_ligar();
+    
     escrever_tex("~ $ ");
     enquanto(1 == 1) {
         car c = obter_car();
@@ -44,10 +49,12 @@ nulo principal() {
             }
             se(c == 'q') {
                 retangulo(100, 100, 400, 200, 0xFFFFFFFFL);
-                atualizar_tela();
+                att_tela();
             }
             se(c == 'x') {
+                escrever_tex("\n");
                 #instrucao<SIS_CHAMADA>;
+                escrever_tex("~ $ ");
             }
             se(c == 'y') {
                 longo* p = (longo*)0x80000000L;

@@ -1,4 +1,6 @@
 // nucleo/excecoes.fpb
+#incluir "gic.fpb"
+
 @alinhado(2048)
 estatico int[512] vetores;
 
@@ -116,12 +118,14 @@ nulo fatal(car* tipo) {
     }
 }
 
+@excecao
 nulo caso_sincrona() {
+    longo ec = (#ler_reg<ESR_EL1> >> 26) & 0x3F;
+    se(ec == 0x15) {
+        escrever_tex("[Sistema]: chamada de sistema recebida\n");
+        retorne;
+    }
     fatal("Exceção síncrona");
-}
-
-nulo caso_irq() {
-    fatal("IRQ inesperada");
 }
 
 nulo caso_fiq() {

@@ -5,7 +5,7 @@
 @alinhado(16)
 estatico byte[16384] pilha;
 
-nulo prompt() {
+nulo comando() {
     escrever_tex("~ $ ");
 }
 
@@ -23,6 +23,10 @@ nulo saltar_kernel() {
     escrever_tex("[bootloader]: é EL2, mudando pra EL1\n");
     #escrever_reg<SP_EL1, ((longo)pilha + 16384)>;
     #escrever_reg<HCR_EL2, 0x80000000L>;
+    // libera o temporizador e o contador físicos pro EL1
+    #escrever_reg<CNTHCTL_EL2, 3L>;
+    // contador virtual igual ao físico
+    #escrever_reg<CNTVOFF_EL2, 0L>;
     #escrever_reg<SPSR_EL2, 453>;
     #escrever_reg<ELR_EL2, entrada>;
     #instrucao<SAIR_EXCECAO>;
@@ -30,21 +34,21 @@ nulo saltar_kernel() {
 
 nulo principal() {
     uart_config();
-    prompt();
+    comando();
     enquanto(1 == 1) {
         car c = obter_car();
         se(c == 13) {
             escrever_tex("\n");
-            prompt();
+            comando();
         } senao {
             escrever_car(c);
             se(c == 'a') {
                 escrever_tex("\n[Comandos]:\ns: status do bootloader\ne: executar o kernel\n");
-                prompt();
+                comando();
             }
             se(c == 's') {
                 escrever_tex("\n[Bootloader]: Neon-boot 0.0.2\n[Arquitetura]: ARM64\n[Pilha]: 16 KB\n");
-                prompt();
+                comando();
             }
             se(c == 'e') {
                 escrever_tex("\n[bootloader]: Carregando kernel...\n");
@@ -52,7 +56,7 @@ nulo principal() {
                     saltar_kernel();
                 }
                 escrever_tex("[ERRO]: Falha ao carregar kernel\n");
-                prompt();
+                comando();
             }
         }
     }

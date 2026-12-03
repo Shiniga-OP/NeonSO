@@ -1,0 +1,54 @@
+// nucleo/gic.fpb
+// GICv2 da máquina virt
+#incluir "temporizador.fpb"
+
+estatico final longo GICD_BASE = 0x08000000L;
+estatico final longo GICC_BASE = 0x08010000L;
+// posições em int: byte / 4
+estatico final int GICD_CTLR = 0;
+estatico final int GICD_ATIVAR = 64;
+estatico final int GICC_CTLR = 0;
+estatico final int GICC_PRIORIDADE = 1;
+estatico final int GICC_RECONHECER = 3;
+estatico final int GICC_FIM = 4;
+
+// libera a interrupção de número id
+nulo gic_ativar(int id) {
+    int* d = (int*)GICD_BASE;
+    d[GICD_ATIVAR + id / 32] = 1 << (id % 32);
+}
+
+nulo gic_config() {
+    int* d = (int*)GICD_BASE;
+    int* c = (int*)GICC_BASE;
+    d[GICD_CTLR] = 1;
+    // aceita todas as prioridades abaixo de 0xF0
+    c[GICC_PRIORIDADE] = 0xF0;
+    c[GICC_CTLR] = 1;
+    escrever_tex("[GIC]: configurado\n");
+}
+
+// limpa o bit I do DAIF
+nulo irq_ligar() {
+    longo daif = #ler_reg<DAIF>;
+    #escrever_reg<DAIF, daif - (daif & 0x80L)>;
+}
+
+@excecao
+nulo caso_irq() {
+    int* c = (int*)GICC_BASE;
+    int valor = c[GICC_RECONHECER];
+    int id = valor & 0x3FF;
+    // 1023: interrupção falsa, não precisa avisar o fim
+    se(id == 1023) {
+        retorne;
+    }
+    se(id == TEMPORIZADOR_ID) {
+        temporizador_tratar();
+    } senao {
+        escrever_tex("[GIC]: interrupção sem tratador: ");
+        escrever_decimal(id);
+        escrever_tex("\n");
+    }
+    c[GICC_FIM] = valor;
+}
