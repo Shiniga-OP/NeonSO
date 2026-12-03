@@ -3,9 +3,8 @@ cp -rf /storage/emulated/0/pacotes/neon/ $HOME
 cd neon
 rm -rf .git
 make limpar
-make compilar_fpb
-make
-make disco.img
+pgrep -f "termux-x11 :0" > /dev/null || (termux-x11 :0 > /dev/null 2>&1 &)
+sleep 2
 make qemu
 cd ../
 cp b.sh /storage/emulated/0/pacotes/neon/

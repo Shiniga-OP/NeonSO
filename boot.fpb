@@ -1,0 +1,69 @@
+// boot.fpb
+#incluir "drivers/virt/terminal.fpb"
+#incluir "drivers/virt/disco.fpb"
+
+@alinhado(16)
+estatico byte[16384] pilha;
+
+nulo prompt() {
+    escrever_tex("~ $ ");
+}
+
+// vai pro kernel: em EL2 desce pra EL1 com eret, em EL1 salta direto
+nulo saltar_kernel() {
+    longo el = #ler_reg<EL_ATUAL>;
+    el = el >> 2;
+    longo entrada = ne_entrada;
+    se(el == 1) {
+        escrever_tex("[bootloader]: já é EL1\n");
+        nulo* kernel = @(entrada);
+        kernel();
+        retorne;
+    }
+    escrever_tex("[bootloader]: é EL2, mudando pra EL1\n");
+    #escrever_reg<SP_EL1, ((longo)pilha + 16384)>;
+    #escrever_reg<HCR_EL2, 0x80000000L>;
+    #escrever_reg<SPSR_EL2, 453>;
+    #escrever_reg<ELR_EL2, entrada>;
+    #instrucao<SAIR_EXCECAO>;
+}
+
+nulo principal() {
+    uart_config();
+    prompt();
+    enquanto(1 == 1) {
+        car c = obter_car();
+        se(c == 13) {
+            escrever_tex("\n");
+            prompt();
+        } senao {
+            escrever_car(c);
+            se(c == 'a') {
+                escrever_tex("\n[Comandos]:\ns: status do bootloader\ne: executar o kernel\n");
+                prompt();
+            }
+            se(c == 's') {
+                escrever_tex("\n[Bootloader]: Neon-boot 0.0.2\n[Arquitetura]: ARM64\n[Pilha]: 16 KB\n");
+                prompt();
+            }
+            se(c == 'e') {
+                escrever_tex("\n[bootloader]: Carregando kernel...\n");
+                se(carregar_kernel() == 0) {
+                    saltar_kernel();
+                }
+                escrever_tex("[ERRO]: Falha ao carregar kernel\n");
+                prompt();
+            }
+        }
+    }
+}
+
+// primeiro código do binário: sem pilha, então @nua e só registradores
+@nua
+nulo inicio() {
+    #escrever_reg<SP, ((longo)pilha + 16384)>;
+    principal();
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
+}

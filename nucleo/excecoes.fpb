@@ -1,0 +1,158 @@
+// nucleo/excecoes.fpb
+@alinhado(2048)
+estatico int[512] vetores;
+
+// 2 dígitos hexadecimais, sem prefixo
+nulo escrever_hex_curto(longo valor) {
+    por(int i = 4; i >= 0; i = i - 4) {
+        longo n = (valor >> i) & 15;
+        se(n > 9) {
+            escrever_car((car)(n + 87));
+        } senao {
+            escrever_car((car)(n + 48));
+        }
+    }
+}
+
+// escreve o nome da classe de exceção(EC = ESR_EL1[31:26])
+nulo escrever_classe(longo ec) {
+    se(ec == 0x00) {
+        escrever_tex("causa desconhecida");
+        retorne;
+    }
+    se(ec == 0x01) {
+        escrever_tex("WFI/WFE interceptado");
+        retorne;
+    }
+    se(ec == 0x0E) {
+        escrever_tex("estado de execução ilegal");
+        retorne;
+    }
+    se(ec == 0x15) {
+        escrever_tex("chamada de sistema (SVC)");
+        retorne;
+    }
+    se(ec == 0x16) {
+        escrever_tex("chamada de hipervisor (HVC)");
+        retorne;
+    }
+    se(ec == 0x17) {
+        escrever_tex("chamada de monitor seguro (SMC)");
+        retorne;
+    }
+    se(ec == 0x18) {
+        escrever_tex("acesso a registrador de sistema (MSR/MRS)");
+        retorne;
+    }
+    se(ec == 0x20) {
+        escrever_tex("falha de instrução (de nível inferior)");
+        retorne;
+    }
+    se(ec == 0x21) {
+        escrever_tex("falha de instrução (mesmo nível)");
+        retorne;
+    }
+    se(ec == 0x22) {
+        escrever_tex("PC desalinhado");
+        retorne;
+    }
+    se(ec == 0x24) {
+        escrever_tex("falha de dados (de nível inferior)");
+        retorne;
+    }
+    se(ec == 0x25) {
+        escrever_tex("falha de dados (mesmo nível)");
+        retorne;
+    }
+    se(ec == 0x26) {
+        escrever_tex("SP desalinhado");
+        retorne;
+    }
+    se(ec == 0x2F) {
+        escrever_tex("SError");
+        retorne;
+    }
+    se(ec == 0x3C) {
+        escrever_tex("BRK");
+        retorne;
+    }
+    escrever_tex("classe não mapeada");
+}
+
+nulo fatal(car* tipo) {
+    longo esr = #ler_reg<ESR_EL1>;
+    longo ec = (esr >> 26) & 0x3F;
+    escrever_tex("\n======================================\n");
+    escrever_tex("  !! ERRO GRAVE NO SISTEMA !!\n");
+    escrever_tex("======================================\n");
+    escrever_tex("Tipo: ");
+    escrever_tex(tipo);
+    escrever_tex("\nCausa: 0x");
+    escrever_hex(esr);
+    escrever_tex("\nClasse: 0x");
+    escrever_hex_curto(ec);
+    escrever_tex(" - ");
+    escrever_classe(ec);
+    se(ec == 0x20 || ec == 0x21 || ec == 0x24 || ec == 0x25) {
+        escrever_tex("\nFalha: 0x");
+        escrever_hex_curto(esr & 0x3F);
+        se(ec == 0x24 || ec == 0x25) {
+            se(((esr >> 6) & 1) == 1) {
+                escrever_tex(" (escrita)");
+            } senao {
+                escrever_tex(" (leitura)");
+            }
+        }
+        escrever_tex("\nEndereço: 0x");
+        escrever_hex(#ler_reg<FAR_EL1>);
+    }
+    escrever_tex("\nInstrução: 0x");
+    escrever_hex(#ler_reg<ELR_EL1>);
+    escrever_tex("\nEstado: 0x");
+    escrever_hex(#ler_reg<SPSR_EL1>);
+    escrever_tex("\nSistema travado\n");
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
+}
+
+nulo caso_sincrona() {
+    fatal("Exceção síncrona");
+}
+
+nulo caso_irq() {
+    fatal("IRQ inesperada");
+}
+
+nulo caso_fiq() {
+    fatal("FIQ inesperada");
+}
+
+nulo caso_erro_sistema() {
+    fatal("Erro de sistema (SError)");
+}
+
+// escreve "b destino" na entrada: 0x14000000 | (distância em instruções)
+nulo def_entrada(int pos, longo destino) {
+    longo origem = (longo)vetores + ((longo)pos * 4);
+    longo dist = (destino - origem) >> 2;
+    vetores[pos] = (int)(0x14000000L | (dist & 0x3FFFFFFL));
+}
+
+nulo excecoes_config() {
+    nulo* f_sinc = @caso_sincrona;
+    nulo* f_irq = @caso_irq;
+    nulo* f_fiq = @caso_fiq;
+    nulo* f_erro = @caso_erro_sistema;
+    por(int i = 0; i < 4; i = i + 1) {
+        int base = i * 128;
+        def_entrada(base, (longo)f_sinc);
+        def_entrada(base + 32, (longo)f_irq);
+        def_entrada(base + 64, (longo)f_fiq);
+        def_entrada(base + 96, (longo)f_erro);
+    }
+    #instrucao<BARREIRA_DADOS>;
+    #escrever_reg<VBAR_EL1, (longo)vetores>;
+    #instrucao<BARREIRA_INST>;
+    escrever_tex("[EXC]: vetores de exceção configurados\n");
+}

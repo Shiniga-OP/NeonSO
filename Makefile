@@ -1,52 +1,47 @@
-# compilar FPB sem extensão
-FPB=fpb
-
-FPB_FONTE := biblis/ns.fpb
-FPB_FONTE_CAMINHO := $(FPB_FONTE)
-
-compilar_fpb:
-	$(FPB) $(FPB_FONTE) -sl -asm -O2
-
-AS=as
-LD=ld
+# bootloader e kernel em FPB(fpbc)
+FPBC=fpbc
 OBJCOPY=objcopy
+# -O0 ou -O1
+OTIMIZACAO=-O0
+TELA=gtk
+# endereço onde o QEMU carrega o bootloader.bin
+BASE_BOOTLOADER=0x40100000
+# o kernel é carregado em 0x40200000, o corpo começa depois do cabeçalho NE de 32 bytes
+BASE_KERNEL=0x40200020
 
-BOOTLOADER_CODIGOS= \
-	boot.asm \
-	drivers/virt/terminal.asm \
-	drivers/virt/disco.asm
+BOOTLOADER_FONTES= \
+	boot.fpb
 
-BOOTLOADER_OBJETOS=$(BOOTLOADER_CODIGOS:.asm=.o)
+KERNEL_FONTES= \
+	nucleo/kernel.fpb
 
-KERNEL_CODIGOS= \
-	nucleo/kernel.asm \
-	nucleo/excecoes.asm \
-	nucleo/chamadasistema.asm \
-	drivers/virt/terminal.asm \
-	drivers/virt/video.asm \
-	biblis/ns.asm \
-	testes/teste_svc.asm
-
-KERNEL_OBJETOS=$(KERNEL_CODIGOS:.asm=.o)
+# o fpbc monta e linka sozinho: "inicio" vai no primeiro endereço(-base)
+bootloader.elf: $(BOOTLOADER_FONTES)
+	$(FPBC) boot.fpb --alvo arm64-virt -base $(BASE_BOOTLOADER) $(OTIMIZACAO) -s $@
 
 bootloader.bin: bootloader.elf
 	$(OBJCOPY) -O binary $< $@
 
-bootloader.elf: $(BOOTLOADER_OBJETOS)
-	$(LD) -EL -nostdlib -T drivers/virt/linker.ld $^ -o $@
+kernel.elf: $(KERNEL_FONTES)
+	$(FPBC) nucleo/kernel.fpb --alvo arm64-virt -base $(BASE_KERNEL) $(OTIMIZACAO) -s $@
 
-# kernel sem elf
-kernel.bin: $(KERNEL_OBJETOS)
-	$(LD) -EL -nostdlib -T drivers/virt/kernel.ld -o kernel.tmp $^
-	$(OBJCOPY) -O binary kernel.tmp $@
-	rm -f kernel.tmp
+kernel.corpo: kernel.elf
+	$(OBJCOPY) -O binary $< $@
+
+# cabeçalho NE(32 bytes): assinatura "NE\0\1", tamanho total, entrada, versão e reservados
+kernel.bin: kernel.corpo
+	tam=$$(( $$(stat -c%s kernel.corpo) + 32 )); \
+	printf 'NE\000\001' > $@; \
+	for i in 0 8 16 24; do printf "\\$$(printf %03o $$(( (tam >> i) & 255 )))" >> $@; done; \
+	printf '\040\000\040\100\000\000\000\000' >> $@; \
+	printf '\001\000\000\000' >> $@; \
+	head -c 12 /dev/zero >> $@; \
+	cat kernel.corpo >> $@
 	@echo "=== kernel info ==="
 	@echo "Tamanho do kernel:"
 	@stat -c%s kernel.bin
-	@echo "Primeiros bytes (hex):"
-	@od -x kernel.bin | head -3
-	@echo "Primeiros bytes (hex - bytes):"
-	@od -t x1 kernel.bin | head -5
+	@echo "Cabeçalho (hex):"
+	@od -t x1 kernel.bin | head -3
 
 disco.img: bootloader.bin kernel.bin
 	@echo "=== criando disco ==="
@@ -58,45 +53,25 @@ disco.img: bootloader.bin kernel.bin
 	@echo "Disco criado. Verificando setor 64:"
 	@dd if=disco.img bs=512 skip=64 count=1 2>/dev/null | od -x | head -3
 
-%.o: %.asm
-	$(AS) -EL $< -o $@
-
 limpar:
-	rm -f $(BOOTLOADER_OBJETOS) $(KERNEL_OBJETOS) \
-		bootloader.elf bootloader.bin \
-		kernel.bin kernel.tmp \
+	rm -f bootloader.elf bootloader.bin \
+		kernel.elf kernel.corpo kernel.bin \
 		disco.img
 
-qemu: disco.img
-	qemu-system-aarch64 \
+QEMU_COMUM= \
 	-machine virt,virtualization=on \
 	-cpu cortex-a53 \
 	-m 128M \
-	-device loader,file=bootloader.bin,addr=0x40100000,cpu-num=0 \
+	-device loader,file=bootloader.bin,addr=$(BASE_BOOTLOADER),cpu-num=0 \
 	-drive if=none,file=disco.img,format=raw,id=hd0 \
 	-device virtio-blk-device,drive=hd0 \
 	-device virtio-gpu-device \
 	-global virtio-mmio.force-legacy=false \
 	-serial stdio \
-	-vnc :1 \
-	-d in_asm -D qemu.log \
-	-d guest_errors \
-	-D debug.log
+	-d guest_errors -D debug.log
 
-qemupc: disco.img
-	qemu-system-aarch64 \
-	-machine virt,virtualization=on \
-	-cpu cortex-a53 \
-	-m 128M \
-	-device loader,file=bootloader.bin,addr=0x40100000,cpu-num=0 \
-	-drive if=none,file=disco.img,format=raw,id=hd0 \
-	-device virtio-blk-device,drive=hd0 \
-	-device virtio-gpu-device \
-	-global virtio-mmio.force-legacy=false \
-	-serial stdio \
-	-display gtk \
-	-d in_asm -D qemu.log \
-	-d guest_errors \
-	-D debug.log
+# tela no termux-x11(DISPLAY=:0), logs no terminal
+qemu: disco.img
+	DISPLAY=:0 qemu-system-aarch64 $(QEMU_COMUM) -display $(TELA)
 
 .PHONY: limpar qemu

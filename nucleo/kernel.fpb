@@ -1,0 +1,67 @@
+// nucleo/kernel.fpb
+#incluir "../drivers/virt/terminal.fpb"
+#incluir "../drivers/virt/video.fpb"
+#incluir "excecoes.fpb"
+#incluir "mmu.fpb"
+#incluir "../biblis/texto.fpb"
+
+@alinhado(16)
+estatico byte[65536] pilha;
+
+nulo pintar(longo cor) {
+    limpar_tela(cor);
+    atualizar_tela();
+}
+
+nulo principal() {
+    uart_config();
+    escrever_tex("[Kernel]: Neon 0.0.2\n");
+    longo el = #ler_reg<EL_ATUAL>;
+    escrever_tex("[Kernel]: executando em EL");
+    escrever_decimal(el >> 2);
+    escrever_tex("\n");
+    excecoes_config();
+    mmu_config();
+    video_iniciar();
+    con_iniciar();
+    
+    con_tex_em("Teste de escrita", 50, 50);
+    escrever_tex("~ $ ");
+    enquanto(1 == 1) {
+        car c = obter_car();
+        se(c == 13) {
+            escrever_tex("\n~ $ ");
+        } senao {
+            escrever_car(c);
+            se(c == 'r') {
+                pintar(0xFFFF0000L);
+            }
+            se(c == 'g') {
+                pintar(0xFF00FF00L);
+            }
+            se(c == 'b') {
+                pintar(0xFF0000FFL);
+            }
+            se(c == 'q') {
+                retangulo(100, 100, 400, 200, 0xFFFFFFFFL);
+                atualizar_tela();
+            }
+            se(c == 'x') {
+                #instrucao<SIS_CHAMADA>;
+            }
+            se(c == 'y') {
+                longo* p = (longo*)0x80000000L;
+                longo v = p[0];
+            }
+        }
+    }
+}
+
+@nua
+nulo inicio() {
+    #escrever_reg<SP, ((longo)pilha + 65536)>;
+    principal();
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
+}
