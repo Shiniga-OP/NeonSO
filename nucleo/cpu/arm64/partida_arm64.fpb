@@ -2,7 +2,7 @@
 // primeiro código do binário, pilha inicial e troca de nível do bootloader.
 // quem inclui define PILHA_TAM antes e declara a função principal
 #incluir "../../../plataforma.fpb"
-#incluir "../../../drivers/terminal.fpb"
+#incluir "../../drivers/terminal.fpb"
 
 @alinhado(16)
 estatico byte[PILHA_TAM] pilha;
@@ -37,4 +37,14 @@ nulo cpu_saltar_kernel(longo entrada, longo pilha_kernel) {
     #escrever_reg<SPSR_EL2, 453>;
     #escrever_reg<ELR_EL2, entrada>;
     #instrucao<SAIR_EXCECAO>;
+}
+
+// descarta a pilha atual(inclusive o quadro da exceção) e recomeça em kernel_retomar
+@nua
+nulo cpu_pilha_voltar() {
+    #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
+    kernel_retomar();
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
 }

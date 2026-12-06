@@ -1,0 +1,37 @@
+// nucleo/chamadas/chamadas_numeros.fpb
+// números das chamadas de sistema e códigos de erro. Só constantes
+// número em x8, argumentos em x0 a x5, retorno em x0. Erros voltam como o código negativo
+
+#macro CHAMADA_LER 63 #macrofim
+#macro CHAMADA_ESCREVER 64 #macrofim
+#macro CHAMADA_FUTEX 98 #macrofim
+#macro CHAMADA_SAIR 93 #macrofim
+#macro CHAMADA_SAIR_GRUPO 94 #macrofim
+#macro CHAMADA_ABRIR 56 #macrofim
+#macro CHAMADA_FECHAR 57 #macrofim
+#macro CHAMADA_POSICIONAR 62 #macrofim
+#macro CHAMADA_DESMAPEAR 215 #macrofim
+#macro CHAMADA_CLONE 220 #macrofim
+#macro CHAMADA_MAPEAR 222 #macrofim
+#macro CHAMADA_ALEATORIO 278 #macrofim
+#macro CHAMADA_RELOGIO 113 #macrofim
+#macro CHAMADA_DORMIR 101 #macrofim
+#macro CHAMADA_PID 172 #macrofim
+#macro CHAMADA_TID 178 #macrofim
+#macro CHAMADA_CEDER 124 #macrofim
+#macro CHAMADA_EXECUTAR 221 #macrofim
+#macro CHAMADA_ESPERAR 260 #macrofim
+#macro CHAMADA_CONTROLAR 29 #macrofim
+
+estatico final longo ERRO_DESCRITOR_INVALIDO = -9;
+estatico final longo ERRO_SEM_MEMORIA = -12;
+estatico final longo ERRO_ARG_INVALIDO = -22;
+estatico final longo ERRO_NAO_IMPLEMENTADA = -38;
+estatico final longo ERRO_NAO_EXISTE = -2;
+estatico final longo ERRO_SEM_FILHOS = -10;
+estatico final longo ERRO_ARGS_GRANDES = -7;
+estatico final longo ERRO_SEM_PERMISSAO = -1;
+estatico final longo ERRO_IO = -5;
+estatico final longo ERRO_MUITOS_ABERTOS = -24;
+// só dentro do núcleo: o objeto não está pronto, o processo espera e a chamada se repete
+estatico final longo ERRO_AGUARDAR = -11;

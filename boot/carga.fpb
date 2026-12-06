@@ -1,0 +1,58 @@
+// boot/carga.fpb
+// carga do kernel(formato NE) pelo bootloader, sobre qualquer Disco
+#incluir "../plataforma.fpb"
+#incluir "../nucleo/drivers/terminal.fpb"
+#incluir "../nucleo/drivers/disco.fpb"
+
+@alinhado(512)
+estatico byte[512] ne_buf;
+// endereço de entrada lido do cabeçalho NE, usado pelo boot.fpb
+estatico longo ne_entrada;
+
+// carrega o kernel(cabeçalho NE no setor 64) em KERNEL_INICIO. 0 = ok
+int carregar_kernel() {
+    Disco* d = disco_procurar();
+    se(d == nulo) {
+        escrever_tex("[ERRO]: disco não encontrado\n");
+        retorne 1;
+    }
+    d.iniciar();
+    se(d.ler_setores(64, 1, (longo)ne_buf) != 0) {
+        escrever_tex("[ERRO]: falha ao ler o cabeçalho NE\n");
+        retorne 1;
+    }
+    // assinatura "NE\0\1"
+    se(ne_buf[0] != 0x4E) {
+        escrever_tex("[ERRO]: assinatura NE inválida\n");
+        retorne 1;
+    }
+    se(ne_buf[1] != 0x45) {
+        escrever_tex("[ERRO]: assinatura NE inválida\n");
+        retorne 1;
+    }
+    se(ne_buf[2] != 0) {
+        escrever_tex("[ERRO]: assinatura NE inválida\n");
+        retorne 1;
+    }
+    se(ne_buf[3] != 1) {
+        escrever_tex("[ERRO]: assinatura NE inválida\n");
+        retorne 1;
+    }
+    int* ne32 = (int*)ne_buf;
+    longo* ne64 = (longo*)ne_buf;
+    longo tamanho = ne32[1];
+    longo entrada = ne64[1];
+    longo setores = (tamanho + 511) >> 9;
+    escrever_tex("[disco]: tamanho do kernel: ");
+    escrever_decimal(tamanho);
+    escrever_tex(" bytes\n[disco]: entrada: 0x");
+    escrever_hex(entrada);
+    escrever_tex("\n");
+    se(d.ler_setores(64, setores, KERNEL_INICIO) != 0) {
+        escrever_tex("[ERRO]: falha ao ler o kernel\n");
+        retorne 1;
+    }
+    ne_entrada = entrada;
+    escrever_tex("[disco]: kernel carregado\n");
+    retorne 0;
+}

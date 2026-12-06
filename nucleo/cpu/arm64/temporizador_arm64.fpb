@@ -1,6 +1,7 @@
 // nucleo/cpu/arm64/temporizador_arm64.fpb
 // temporizador virtual do ARM
-#incluir "../../../drivers/terminal.fpb"
+#incluir "../../drivers/terminal.fpb"
+#incluir "gic_v2.fpb"
 estatico final int TEMPORIZADOR_ID = 27;
 
 estatico longo temporizador_intervalo;

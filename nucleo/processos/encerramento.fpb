@@ -1,0 +1,55 @@
+// nucleo/processos/encerramento.fpb
+// fim de um processo: zumbis, filhos órfãos e derrubada por falha
+#incluir "../../plataforma.fpb"
+#incluir "../drivers/terminal.fpb"
+#incluir "../cpu/cpu.fpb"
+#incluir "../cpu/supervisor.fpb"
+#incluir "tabela.fpb"
+#incluir "escalonador.fpb"
+
+nulo encerrar_atual(longo* q, longo codigo) {
+    Processo* p = (Processo*)processos[atual];
+    mmu_usar_nucleo();
+    // os filhos ficam sem pai, e os que já terminaram somem
+    por(int i = 0; i < PROCESSOS_MAX; i++) {
+        se(processos[i] != 0) {
+            Processo* filho = (Processo*)processos[i];
+            se(filho.pai == p.pid) {
+                filho.pai = 0;
+                se(filho.estado == ZUMBI) {
+                    liberar_processo(i);
+                }
+            }
+        }
+    }
+    se(p.pai == 0) {
+        liberar_processo(atual);
+    } senao {
+        // fica como zumbi até o pai ler o código
+        liberar_memoria(p);
+        p.estado = ZUMBI;
+        p.codigo = codigo;
+        por(int i = 0; i < PROCESSOS_MAX; i++) {
+            se(processos[i] != 0) {
+                Processo* pai = (Processo*)processos[i];
+                se(pai.pid == p.pai && pai.estado == ESPERANDO) {
+                    pai.estado = PRONTO;
+                }
+            }
+        }
+    }
+    escalonar(q);
+}
+
+// o programa tocou em memória que não é dele: derruba só ele
+nulo processos_falha(longo* q) {
+    Processo* p = (Processo*)processos[atual];
+    escrever_tex("\n[processo ");
+    escrever_decimal(p.pid);
+    escrever_tex("]: derrubado, classe ");
+    escrever_decimal(cpu_falha_classe());
+    escrever_tex(", endereço 0x");
+    escrever_hex(cpu_falha_endereco());
+    escrever_tex("\n");
+    encerrar_atual(q, 139);
+}

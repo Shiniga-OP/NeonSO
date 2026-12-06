@@ -1,0 +1,79 @@
+// nucleo/processos/escalonador.fpb
+// rodízio entre os processos da tabela.
+// o núcleo tem uma pilha só: quem precisa esperar fica marcado e outro processo entra no lugar.
+// o kernel define kernel_sem_processos
+#incluir "../../plataforma.fpb"
+#incluir "../entrada/entrada_nucleo.fpb"
+#incluir "../cpu/cpu.fpb"
+#incluir "../cpu/supervisor.fpb"
+#incluir "tabela.fpb"
+
+// 1 enquanto um programa de usuário está rodando
+estatico int usuario_ativo;
+
+nulo salvar_contexto(longo* q) {
+    Processo* p = (Processo*)processos[atual];
+    por(int i = 0; i < CPU_NREGS; i++) {
+        p.regs[i] = cpu_reg(q, i);
+    }
+    p.pc = cpu_pc(q);
+    p.estado_cpu = cpu_estado(q);
+    p.sp = cpu_sp_usuario();
+}
+
+nulo restaurar_contexto(longo* q) {
+    Processo* p = (Processo*)processos[atual];
+    por(int i = 0; i < CPU_NREGS; i++) {
+        cpu_def_reg(q, i, p.regs[i]);
+    }
+    cpu_def_pc(q, p.pc);
+    cpu_def_estado(q, p.estado_cpu);
+    cpu_def_sp_usuario(p.sp);
+    mmu_espaco_usar(p.espaco);
+}
+
+// próximo processo pronto, em rodízio. -1 = não sobrou nenhum
+int escolher_processo() {
+    int vivos = 1;
+    enquanto(vivos > 0) {
+        vivos = 0;
+        por(int k = 1; k <= PROCESSOS_MAX; k++) {
+            int i = (atual + k) % PROCESSOS_MAX;
+            se(processos[i] != 0) {
+                Processo* p = (Processo*)processos[i];
+                se(p.estado != ZUMBI) {
+                    vivos++;
+                }
+                se(p.estado == BLOQUEADO) {
+                    Disp* d = (Disp*)p.espera;
+                    se(d.pronto((int)p.espera_escrita) == 1) {
+                        p.estado = PRONTO;
+                    }
+                }
+                se(p.estado == DORMINDO && cpu_contador() >= p.acordar) {
+                    p.estado = PRONTO;
+                }
+                se(p.estado == PRONTO) {
+                    retorne i;
+                }
+            }
+        }
+    }
+    retorne -1;
+}
+
+nulo escalonar(longo* q) {
+    int prox = escolher_processo();
+    se(prox < 0) {
+        usuario_ativo = 0;
+        mmu_usar_nucleo();
+        kernel_sem_processos();
+    }
+    atual = prox;
+    restaurar_contexto(q);
+}
+
+nulo processos_preemptar(longo* q) {
+    salvar_contexto(q);
+    escalonar(q);
+}

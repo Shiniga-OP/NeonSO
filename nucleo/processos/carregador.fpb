@@ -1,0 +1,58 @@
+// nucleo/processos/carregador.fpb
+// procura programas no tar(ustar) do disco e carrega no formato NE
+#incluir "~texs.fpb"
+#incluir "../../plataforma.fpb"
+#incluir "../drivers/disco.fpb"
+#incluir "../chamadas/chamadas_numeros.fpb"
+#incluir "../cpu/cpu.fpb"
+
+estatico Disco* disco;
+@alinhado(512)
+estatico byte[512] setor_buf;
+
+// número em octal dos campos do tar
+longo ler_octal(car* campo, int tam) {
+    longo valor = 0;
+    por(int i = 0; i < tam; i++) {
+        se(campo[i] >= '0' && campo[i] <= '7') {
+            valor = valor * 8 + (campo[i] - '0');
+        }
+    }
+    retorne valor;
+}
+
+// procura o programa pelo nome no tar(ustar) que começa em PROGRAMA_SETOR e carrega no bloco. 0 = ok
+longo carregar_no_bloco(car* nome, longo bloco) {
+    se(disco == nulo) {
+        disco = disco_procurar();
+        se(disco == nulo) {
+            retorne ERRO_NAO_EXISTE;
+        }
+        disco.iniciar();
+    }
+    car* cab = (car*)setor_buf;
+    longo setor = PROGRAMA_SETOR;
+    enquanto(disco.ler_setores(setor, 1, (longo)setor_buf) == 0) {
+        se(cab[0] == 0 || cab[257] != 'u') {
+            retorne ERRO_NAO_EXISTE;
+        }
+        longo tamanho = ler_octal((car*)((longo)cab + 124), 11);
+        longo setores = (tamanho + 511) >> 9;
+        se(texcomp(cab, nome) == 1) {
+            se(tamanho < 32 || tamanho > AREA_INICIO) {
+                retorne ERRO_SEM_MEMORIA;
+            }
+            se(disco.ler_setores(setor + 1, setores, bloco) != 0) {
+                retorne ERRO_NAO_EXISTE;
+            }
+            int* h = (int*)bloco;
+            se(h[0] != 0x0100454E) {
+                retorne ERRO_ARG_INVALIDO;
+            }
+            cpu_sincronizar_codigo();
+            retorne 0;
+        }
+        setor = setor + 1 + setores;
+    }
+    retorne ERRO_NAO_EXISTE;
+}

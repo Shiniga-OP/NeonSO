@@ -1,0 +1,23 @@
+// sistema/tela/cores.fpb
+// cores pelo nome
+#incluir "~texs.fpb"
+
+// cor 0xAARRGGBB pelo nome, ou 0 se o nome não existe
+longo cor_por_nome(car* nome) {
+    se(texcomp(nome, "preto") == 1) {
+        retorne 0xFF000000L;
+    }
+    se(texcomp(nome, "branco") == 1) {
+        retorne 0xFFFFFFFFL;
+    }
+    se(texcomp(nome, "vermelho") == 1) {
+        retorne 0xFFFF0000L;
+    }
+    se(texcomp(nome, "verde") == 1) {
+        retorne 0xFF00FF00L;
+    }
+    se(texcomp(nome, "azul") == 1) {
+        retorne 0xFF0000FFL;
+    }
+    retorne 0;
+}

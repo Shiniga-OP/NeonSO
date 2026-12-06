@@ -1,0 +1,90 @@
+// nucleo/drivers/terminal.fpb
+// interface da UART e funções de texto. A implementação da placa vem de uart/
+#incluir "../../plataforma.fpb"
+#incluir "numeros.fpb"
+
+#classe Uart {
+    nulo configurar() {
+    }
+
+    nulo escrever(car c) {
+    }
+
+    int tem_car() {
+        retorne 0;
+    }
+
+    car obter() {
+        retorne (car)0;
+    }
+}
+
+// a UART em uso. Nula até uart_config ou uart_def
+estatico Uart* uart_principal;
+
+// troca a UART por outra, de qualquer classe derivada
+nulo uart_def(Uart* u) {
+    uart_principal = u;
+}
+
+// a UART desta placa
+Uart* uart_criar() {
+    retorne uart_pl011_criar();
+}
+
+nulo uart_config() {
+    se(uart_principal == nulo) {
+        uart_principal = uart_criar();
+    }
+    uart_principal.configurar();
+}
+
+nulo escrever_car(car c) {
+    se(uart_principal == nulo) {
+        retorne;
+    }
+    uart_principal.escrever(c);
+}
+
+// 1 se há um byte esperando na UART
+int uart_tem_car() {
+    se(uart_principal == nulo) {
+        retorne 0;
+    }
+    retorne uart_principal.tem_car();
+}
+
+car obter_car() {
+    se(uart_principal == nulo) {
+        retorne (car)0;
+    }
+    retorne uart_principal.obter();
+}
+
+// escreve um texto terminado em 0. O '\n' sai como "\r\n"
+nulo escrever_tex(car* tex) {
+    longo i = 0;
+    enquanto(tex[i] != 0) {
+        se(tex[i] == 10) {
+            escrever_car((car)13);
+        }
+        escrever_car(tex[i]);
+        i = i + 1;
+    }
+}
+
+// 16 dígitos hexadecimais, sem prefixo
+nulo escrever_hex(longo valor) {
+    car[24] tmp;
+    hex_em(valor, tmp);
+    escrever_tex(tmp);
+}
+
+nulo escrever_decimal(longo valor) {
+    car[24] tmp;
+    decimal_em(valor, tmp);
+    escrever_tex(tmp);
+}
+
+// as implementações vêm depois da interface
+#incluir "uart/pl011.fpb"

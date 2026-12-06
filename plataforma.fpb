@@ -3,6 +3,9 @@
 // programa de usuário(EL0): 1 bloco de 2 MB, carregado do disco pelo bootloader
 #macro USUARIO_INICIO 0x46000000L #macrofim
 #macro USUARIO_TAM 0x200000L #macrofim
+// área do mapear dentro do bloco, a partir do começo dele. Também é o tamanho máximo de um programa
+#macro AREA_INICIO 0x100000L #macrofim
+#macro AREA_FIM 0x180000L #macrofim
 #macro PROGRAMA_SETOR 1024L #macrofim
 
 // última página do bloco do usuário: argc, argv e os textos dos argumentos. A pilha começa logo abaixo

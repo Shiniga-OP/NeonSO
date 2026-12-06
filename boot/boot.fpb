@@ -1,0 +1,20 @@
+// boot/boot.fpb
+#incluir "../nucleo/drivers/terminal.fpb"
+#incluir "carga.fpb"
+
+#macro PILHA_TAM 16384 #macrofim
+#incluir "../nucleo/cpu/partida.fpb"
+
+// vai pro kernel, no nível de privilégio dele
+nulo saltar_kernel() {
+    cpu_saltar_kernel(ne_entrada, (longo)pilha + PILHA_TAM);
+}
+
+nulo principal() {
+    uart_config();
+    escrever_tex("\n[bootloader]: Carregando kernel...\n");
+    se(carregar_kernel() == 0) {
+        saltar_kernel();
+    }
+    escrever_tex("[ERRO]: Falha ao carregar kernel\n");
+}

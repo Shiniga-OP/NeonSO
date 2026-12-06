@@ -1,0 +1,258 @@
+// nucleo/chamadas/disp.fpb
+// objetos de descritor: console, teclado e vídeo. Cada processo tem uma tabela de ponteiros para Disp,
+// com contagem de referências: clone e duplicar somam, fechar subtrai, e em zero o objeto é liberado
+#incluir "~texs.fpb"
+#incluir "../../plataforma.fpb"
+#incluir "../drivers/terminal.fpb"
+#incluir "../drivers/video.fpb"
+#incluir "../cpu/supervisor.fpb"
+#incluir "../entrada/entrada_nucleo.fpb"
+#incluir "../../sistema/tela/texto.fpb"
+#incluir "../memoria/memoria.fpb"
+#incluir "chamadas_numeros.fpb"
+
+estatico final int DESCRITORES_MAX = 16;
+// comando de /disp/video: arg aponta para 4 longos(x, y, largura, altura)
+estatico final longo CTL_VIDEO_ATUALIZAR = 0x4E01;
+
+// descritor 1 e 2: UART e tela. A tela é atualizada uma vez só no fim
+longo console_escrever(longo buf, longo tam) {
+    car* t = (car*)buf;
+    por(longo i = 0; i < tam; i++) {
+        se(t[i] == 10) {
+            escrever_car((car)13);
+        }
+        escrever_car(t[i]);
+        con_saida(t[i]);
+    }
+    con_atualizar();
+    retorne tam;
+}
+
+// base: tudo recusado. ler e escrever devolvem ERRO_AGUARDAR quando precisam esperar,
+// e pronto diz se a espera acabou(escrita = 1 para quem espera escrever)
+#classe Disp {
+    longo refs;
+
+    longo ler(longo buf, longo tam) {
+        retorne ERRO_NAO_IMPLEMENTADA;
+    }
+
+    longo escrever(longo buf, longo tam) {
+        retorne ERRO_NAO_IMPLEMENTADA;
+    }
+
+    // coloca o dispositivo na memória do espaço e devolve o endereço
+    longo mapear(longo espaco, longo tam) {
+        retorne ERRO_NAO_IMPLEMENTADA;
+    }
+
+    longo controlar(longo cmd, longo arg) {
+        retorne ERRO_NAO_IMPLEMENTADA;
+    }
+
+    int pronto(int escrita) {
+        retorne 1;
+    }
+
+    // roda quando o último descritor é fechado, antes da memória ser devolvida
+    nulo liberar() {
+    }
+}
+
+#classe DispConsole herda Disp {
+    @sobrepor
+    longo ler(longo buf, longo tam) {
+        se(tam == 0) {
+            retorne 0;
+        }
+        se(entrada_disponivel() == 0) {
+            retorne ERRO_AGUARDAR;
+        }
+        car* t = (car*)buf;
+        t[0] = (car)entrada_ler_car();
+        retorne 1;
+    }
+
+    @sobrepor
+    longo escrever(longo buf, longo tam) {
+        retorne console_escrever(buf, tam);
+    }
+
+    @sobrepor
+    int pronto(int escrita) {
+        se(escrita == 1) {
+            retorne 1;
+        }
+        retorne entrada_disponivel();
+    }
+}
+
+// eventos crus do teclado, 8 bytes cada: tipo(curto), código(curto), valor(int: 0 soltou, 1 apertou, 2 repetindo)
+#classe DispTeclado herda Disp {
+    // lê quantos eventos couberem e houver. Só espera se não houver nenhum
+    @sobrepor
+    longo ler(longo buf, longo tam) {
+        longo max = tam / 8;
+        se(max == 0) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        longo n = 0;
+        enquanto(n < max && evento_disponivel() == 1) {
+            int e = evento_pendente - 1;
+            evento_pendente = 0;
+            curto* ev = (curto*)(buf + n * 8);
+            int* ev32 = (int*)(buf + n * 8);
+            ev[0] = 1;
+            ev[1] = (curto)((e >> 8) & 0xFFFF);
+            ev32[1] = e & 255;
+            n++;
+        }
+        se(n == 0) {
+            retorne ERRO_AGUARDAR;
+        }
+        retorne n * 8;
+    }
+
+    @sobrepor
+    int pronto(int escrita) {
+        se(escrita == 1) {
+            retorne 1;
+        }
+        retorne evento_disponivel();
+    }
+}
+
+#classe DispVideo herda Disp {
+    // libera o quadro ao processo, no endereço QUADRO. O tamanho pedido não passa do quadro
+    @sobrepor
+    longo mapear(longo espaco, longo tam) {
+        se(tam <= 0 || tam > QUADRO_TAM) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        mmu_espaco_mapear_quadro(espaco);
+        // o espaço está em uso: trocar a tabela de novo limpa o TLB
+        mmu_espaco_usar(espaco);
+        retorne QUADRO;
+    }
+
+    // manda a GPU mostrar o retângulo do quadro
+    @sobrepor
+    longo controlar(longo cmd, longo arg) {
+        se(cmd != CTL_VIDEO_ATUALIZAR || arg == 0) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        longo* r = (longo*)arg;
+        longo x = r[0];
+        longo y = r[1];
+        longo l = r[2];
+        longo a = r[3];
+        se(x < 0 || y < 0 || l < 0 || a < 0 || x + l > LARGURA || y + a > ALTURA) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        se(l == 0 || a == 0) {
+            retorne 0;
+        }
+        se(att_area((int)x, (int)y, (int)l, (int)a) != 0) {
+            retorne ERRO_IO;
+        }
+        retorne 0;
+    }
+}
+
+nulo disp_destruir(Disp* d) {
+    d.liberar();
+    mliberar((nulo*)d);
+}
+
+nulo disp_soltar(Disp* d) {
+    d.refs--;
+    se(d.refs <= 0) {
+        disp_destruir(d);
+    }
+}
+
+// objeto do descritor fd, ou nulo se não existe
+Disp* disp_obter(longo* tab, longo fd) {
+    se(fd < 0 || fd >= DESCRITORES_MAX) {
+        retorne nulo;
+    }
+    retorne (Disp*)tab[fd];
+}
+
+// põe o objeto no menor descritor livre. Devolve o número, ou erro negativo
+longo disp_instalar(longo* tab, Disp* d) {
+    por(int i = 0; i < DESCRITORES_MAX; i++) {
+        se(tab[i] == 0) {
+            tab[i] = (longo)d;
+            d.refs++;
+            retorne i;
+        }
+    }
+    retorne ERRO_MUITOS_ABERTOS;
+}
+
+longo disp_fechar(longo* tab, longo fd) {
+    Disp* d = disp_obter(tab, fd);
+    se(d == nulo) {
+        retorne ERRO_DESCRITOR_INVALIDO;
+    }
+    tab[fd] = 0;
+    disp_soltar(d);
+    retorne 0;
+}
+
+nulo disp_fechar_todos(longo* tab) {
+    se(tab == nulo) {
+        retorne;
+    }
+    por(int i = 0; i < DESCRITORES_MAX; i++) {
+        se(tab[i] != 0) {
+            disp_fechar(tab, i);
+        }
+    }
+}
+
+// o filho de um clone aponta para os mesmos objetos
+nulo disp_copiar(longo* origem, longo* destino) {
+    por(int i = 0; i < DESCRITORES_MAX; i++) {
+        destino[i] = origem[i];
+        se(origem[i] != 0) {
+            Disp* d = (Disp*)origem[i];
+            d.refs++;
+        }
+    }
+}
+
+// abre o dispositivo pelo nome. Devolve o descritor, ou erro negativo
+longo disp_abrir(longo* tab, car* nome) {
+    Disp* d = nulo;
+    se(texcomp(nome, "/disp/console") == 1) {
+        d = novo DispConsole;
+    } senao se(texcomp(nome, "/disp/video") == 1) {
+        d = novo DispVideo;
+    } senao se(texcomp(nome, "/disp/teclado") == 1) {
+        d = novo DispTeclado;
+    } senao {
+        retorne ERRO_NAO_EXISTE;
+    }
+    se(d == nulo) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    longo fd = disp_instalar(tab, d);
+    se(fd < 0) {
+        disp_destruir(d);
+    }
+    retorne fd;
+}
+
+// descritores 0, 1 e 2 de um processo novo: o mesmo console
+nulo disp_padrao(longo* tab) {
+    Disp* d = novo DispConsole;
+    se(d == nulo) {
+        retorne;
+    }
+    por(int i = 0; i < 3; i++) {
+        disp_instalar(tab, d);
+    }
+}

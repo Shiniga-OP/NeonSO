@@ -1,0 +1,14 @@
+// sistema/biblis/linha.fpb
+// edição de linha: usado pelo NC
+
+// tamanho da linha depois de apagar o último caractere. "n" precisa ser maior que 0
+int linha_recuar(car* buf, int n) {
+    n--;
+    // letra acentuada tem 2 bytes: volta até o primeiro
+    int b = buf[n] & 192;
+    enquanto(b == 128 && n > 0) {
+        n--;
+        b = buf[n] & 192;
+    }
+    retorne n;
+}

@@ -1,0 +1,49 @@
+// sistema/tela/utf8.fpb
+// UTF-8 no texto da tela: letras acentuadas chegam como 0xC3 e mais um byte
+
+// segundo byte de um 0xC3 xx: devolve a letra sem acento, ou 0 se não houver
+int con_acento(int b) {
+    se(b >= 160 && b <= 165) {
+        retorne 97;
+    }
+    se(b == 167) {
+        retorne 99;
+    }
+    se(b >= 168 && b <= 171) {
+        retorne 101;
+    }
+    se(b >= 172 && b <= 175) {
+        retorne 105;
+    }
+    se(b == 177) {
+        retorne 110;
+    }
+    se(b >= 178 && b <= 182) {
+        retorne 111;
+    }
+    se(b >= 185 && b <= 188) {
+        retorne 117;
+    }
+    se(b >= 128 && b <= 133) {
+        retorne 65;
+    }
+    se(b == 135) {
+        retorne 67;
+    }
+    se(b >= 136 && b <= 139) {
+        retorne 69;
+    }
+    se(b >= 140 && b <= 143) {
+        retorne 73;
+    }
+    se(b == 145) {
+        retorne 78;
+    }
+    se(b >= 146 && b <= 150) {
+        retorne 79;
+    }
+    se(b >= 153 && b <= 156) {
+        retorne 85;
+    }
+    retorne 0;
+}

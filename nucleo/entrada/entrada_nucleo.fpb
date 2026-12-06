@@ -1,0 +1,48 @@
+// nucleo/entrada/entrada_nucleo.fpb
+// entrada do núcleo: espia a UART e o teclado sem bloquear. O teclado só entrega eventos crus
+#incluir "../drivers/terminal.fpb"
+#incluir "../drivers/teclado.fpb"
+#incluir "../../sistema/teclado/teclado_abnt2.fpb"
+
+// evento de tecla já lido e ainda não entregue: (código << 8 | valor) + 1. 0 = nenhum
+estatico int evento_pendente;
+
+// 1 se há um evento de tecla esperando(código << 8 | valor fica em evento_pendente - 1)
+int evento_disponivel() {
+    se(evento_pendente > 0) {
+        retorne 1;
+    }
+    evento_pendente = teclado_ler_evento() + 1;
+    retorne evento_pendente > 0;
+}
+
+// traduz os eventos do teclado em bytes na fila do ABNT2. Só puxa quando a fila está vazia(cada tecla gera até 4 bytes)
+nulo entrada_puxar_teclado() {
+    enquanto(tec_fila_ini == tec_fila_fim && evento_disponivel() == 1) {
+        int e = evento_pendente - 1;
+        evento_pendente = 0;
+        int c = tec_evento((e >> 8) & 0xFFFF, e & 255);
+        se(c != 0) {
+            tec_tratar(c);
+        }
+    }
+}
+
+// 1 se há o que ler: um byte do teclado ou da UART
+int entrada_disponivel() {
+    entrada_puxar_teclado();
+    se(tec_fila_ini != tec_fila_fim) {
+        retorne 1;
+    }
+    retorne uart_tem_car();
+}
+
+// próximo byte do teclado, ou da UART se o teclado não tem. Só chamar depois de entrada_disponivel devolver 1
+int entrada_ler_car() {
+    entrada_puxar_teclado();
+    int b = tec_proximo();
+    se(b >= 0) {
+        retorne b;
+    }
+    retorne ((int)obter_car()) & 255;
+}

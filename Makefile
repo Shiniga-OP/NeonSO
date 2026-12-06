@@ -14,14 +14,14 @@ BASE_PROGRAMA=0x46000020
 PROGRAMAS=nc ola argumentos
 
 BOOTLOADER_FONTES= \
-	boot.fpb
+	boot/boot.fpb
 
 KERNEL_FONTES= \
 	nucleo/kernel.fpb
 
 # o fpbc monta e linka sozinho: "inicio" vai no primeiro endereço(-base)
 bootloader.elf: $(BOOTLOADER_FONTES)
-	$(FPBC) boot.fpb --alvo arm64-virt -base $(BASE_BOOTLOADER) $(OTIMIZACAO) -s $@
+	$(FPBC) boot/boot.fpb --alvo arm64-virt -base $(BASE_BOOTLOADER) $(OTIMIZACAO) -s $@
 
 bootloader.bin: bootloader.elf
 	$(OBJCOPY) -O binary $< $@
@@ -47,7 +47,7 @@ kernel.bin: kernel.corpo
 	@echo "Cabeçalho (hex):"
 	@od -t x1 kernel.bin | head -3
 
-$(PROGRAMAS:%=%.elf): %.elf: programas/%.fpb
+$(PROGRAMAS:%=%.elf): %.elf: sistema/programas/%.fpb
 	$(FPBC) $< --alvo arm64-virt -base $(BASE_PROGRAMA) $(OTIMIZACAO) -s $@
 
 $(PROGRAMAS:%=%.corpo): %.corpo: %.elf

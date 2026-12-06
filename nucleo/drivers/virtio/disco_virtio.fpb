@@ -1,0 +1,87 @@
+// nucleo/drivers/virtio/disco_virtio.fpb
+// virtio-blk sobre virtio-mmio
+#incluir "../../../plataforma.fpb"
+#incluir "../disco.fpb"
+#incluir "virtio.fpb"
+
+// estruturas virtio. Descritor: 2 longos(endereço; tam | marcas << 32 | proximo << 48)
+@alinhado(4096)
+estatico longo[16] desc_tabela;
+@alinhado(4096)
+estatico curto[16] disponivel_anel;
+@alinhado(4096)
+estatico curto[64] usado_anel;
+@alinhado(8)
+estatico longo[2] blk_req;
+estatico byte[1] status_byte;
+
+#classe DiscoVirtio herda Disco {
+    longo base;
+
+    DiscoVirtio(longo b) {
+        base = b;
+    }
+
+    @sobrepor
+    int iniciar() {
+        virtio_iniciar(base, (longo)desc_tabela, (longo)disponivel_anel, (longo)usado_anel);
+        retorne 0;
+    }
+
+    @sobrepor
+    int ler_setores(longo setor, longo conta, longo destino) {
+        int* r = (int*)base;
+        enquanto(conta > 0) {
+            status_byte[0] = 255;
+            blk_req[0] = 0;
+            blk_req[1] = setor;
+            por(int i = 0; i < 16; i = i + 1) {
+                desc_tabela[i] = 0;
+            }
+            // 0: requisição(16 bytes, proximo = 1) | 1: dados(512 bytes, gravar + proximo = 2) | 2: status(1 byte, gravar)
+            desc_tabela[0] = (longo)blk_req;
+            desc_tabela[1] = 0x0001000100000010L;
+            desc_tabela[2] = destino;
+            desc_tabela[3] = 0x0002000300000200L;
+            desc_tabela[4] = (longo)status_byte;
+            desc_tabela[5] = 0x200000001L;
+            curto idx = disponivel_anel[1];
+            disponivel_anel[2 + (idx & 7)] = 0;
+            curto alvo = (curto)(idx + 1);
+            disponivel_anel[1] = alvo;
+            #instrucao<BARREIRA_DADOS>;
+            r[VIO_FILA_NOTIFICAR] = 0;
+            longo tentativas = 1048576;
+            enquanto(usado_anel[1] != alvo) {
+                tentativas = tentativas - 1;
+                se(tentativas == 0) {
+                    escrever_tex("[ERRO]: tempo esgotado esperando o disco\n");
+                    retorne 2;
+                }
+            }
+            #instrucao<BARREIRA_DADOS>;
+            r[VIO_INT_ACK] = 1;
+            se(status_byte[0] != 0) {
+                escrever_tex("[ERRO]: o disco devolveu erro de status\n");
+                retorne 1;
+            }
+            setor = setor + 1;
+            destino = destino + 512;
+            conta = conta - 1;
+        }
+        retorne 0;
+    }
+}
+
+Disco* disco_virtio_procurar() {
+    escrever_tex("[disco]: procurando virtio-blk...\n");
+    longo base = virtio_encontrar(2);
+    se(base == 0) {
+        retorne nulo;
+    }
+    escrever_tex("[disco]: encontrado em 0x");
+    escrever_hex(base);
+    escrever_tex("\n");
+    Disco* d = novo DiscoVirtio(base);
+    retorne d;
+}

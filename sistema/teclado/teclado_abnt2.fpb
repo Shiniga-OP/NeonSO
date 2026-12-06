@@ -1,0 +1,208 @@
+// sistema/teclado/teclado_abnt2.fpb
+// tradução ABNT2(PT-BR): códigos de tecla para UTF-8, com teclas mortas. Não conhece o dispositivo
+// quem usa: o driver do teclado da placa(virtio/teclado_virtio.fpb)
+
+estatico int tec_shift;
+estatico int tec_ctrl;
+estatico int tec_caps;
+// tecla morta esperando a próxima letra: 256 = ´, 257 = `, 258 = ~, 259 = ^, 260 = ¨. 0 = nenhuma
+estatico int tec_morta;
+// bytes prontos para sair
+estatico int[8] tec_fila;
+estatico int tec_fila_ini;
+estatico int tec_fila_fim;
+
+// códigos de tecla(0 a 89) para o caractere, layout ABNT2
+// valor: ASCII, ou letra Latin-1(ç = 231), ou tecla morta(256 a 260). 0 = sem caractere
+estatico int[90] tec_mapa = {
+    0, 27, 49, 50, 51, 52, 53, 54, 55, 56, 57, 48, 45, 61, 127, 9,
+    113, 119, 101, 114, 116, 121, 117, 105, 111, 112, 256, 91, 13, 0,
+    97, 115, 100, 102, 103, 104, 106, 107, 108, 231, 258, 39, 0, 93,
+    122, 120, 99, 118, 98, 110, 109, 44, 46, 59, 0, 42, 0, 32,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    92, 0, 0, 47
+};
+
+// o mesmo, com shift
+estatico int[90] tec_mapa_shift = {
+    0, 27, 33, 64, 35, 36, 37, 260, 38, 42, 40, 41, 95, 43, 127, 9,
+    81, 87, 69, 82, 84, 89, 85, 73, 79, 80, 257, 123, 13, 0,
+    65, 83, 68, 70, 71, 72, 74, 75, 76, 199, 259, 34, 0, 125,
+    90, 88, 67, 86, 66, 78, 77, 60, 62, 58, 0, 42, 0, 32,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    124, 0, 0, 63
+};
+
+// tecla morta + letra: 5 linhas(´ ` ~ ^ ¨) de 12 colunas, na ordem das letras de tec_letras. 0 = não combina
+estatico int[60] tec_comp = {
+    225, 233, 237, 243, 250, 193, 201, 205, 211, 218, 0, 0,
+    224, 232, 236, 242, 249, 192, 200, 204, 210, 217, 0, 0,
+    227, 0, 0, 245, 0, 195, 0, 0, 213, 0, 241, 209,
+    226, 234, 238, 244, 251, 194, 202, 206, 212, 219, 0, 0,
+    228, 235, 239, 246, 252, 196, 203, 207, 214, 220, 0, 0
+};
+
+int tec_pressionada(int valor) {
+    se(valor == 0) {
+        retorne 0;
+    }
+    retorne 1;
+}
+
+int tec_traduzir(int codigo) {
+    se(codigo >= 90) {
+        retorne 0;
+    }
+    int c = tec_mapa[codigo];
+    int maiuscula = tec_shift;
+    int letra = 0;
+    se(c >= 97 && c <= 122) {
+        letra = 1;
+        se(tec_ctrl == 1) {
+            retorne c - 96;
+        }
+    }
+    se(c == 231) {
+        letra = 1;
+    }
+    se(letra == 1 && tec_caps == 1) {
+        maiuscula = 1 - tec_shift;
+    }
+    se(maiuscula == 1) {
+        retorne tec_mapa_shift[codigo];
+    }
+    retorne c;
+}
+
+nulo tec_enfileirar(int b) {
+    tec_fila[tec_fila_fim & 7] = b;
+    tec_fila_fim++;
+}
+
+// próximo byte pronto, ou -1
+int tec_proximo() {
+    se(tec_fila_ini != tec_fila_fim) {
+        int b = tec_fila[tec_fila_ini & 7];
+        tec_fila_ini++;
+        retorne b;
+    }
+    retorne -1;
+}
+
+// coloca um caractere na fila: ASCII em 1 byte, Latin-1 em 2 bytes de UTF-8
+nulo tec_emitir(int c) {
+    se(c >= 192) {
+        tec_enfileirar(195);
+        tec_enfileirar(c - 64);
+        retorne;
+    }
+    tec_enfileirar(c);
+}
+
+// o texto não desenha ´ nem ¨, então saem como ' e "
+int tec_acento(int morta) {
+    se(morta == 256) {
+        retorne 39;
+    }
+    se(morta == 257) {
+        retorne 96;
+    }
+    se(morta == 258) {
+        retorne 126;
+    }
+    se(morta == 259) {
+        retorne 94;
+    }
+    retorne 34;
+}
+
+// posição de c entre as letras que aceitam acento, ou -1
+int tec_letra(int c) {
+    car* letras = "aeiouAEIOUnN";
+    por(int i = 0; i < 12; i = i + 1) {
+        se(letras[i] == c) {
+            retorne i;
+        }
+    }
+    retorne -1;
+}
+
+// recebe o caractere de uma tecla e aplica as teclas mortas
+nulo tec_tratar(int c) {
+    se(c >= 256) {
+        // a mesma tecla morta duas vezes escreve o próprio acento
+        se(tec_morta == c) {
+            tec_emitir(tec_acento(c));
+            tec_morta = 0;
+            retorne;
+        }
+        se(tec_morta != 0) {
+            tec_emitir(tec_acento(tec_morta));
+        }
+        tec_morta = c;
+        retorne;
+    }
+    se(tec_morta == 0) {
+        tec_emitir(c);
+        retorne;
+    }
+    int m = tec_morta;
+    tec_morta = 0;
+    int r = 0;
+    // ´ + c = ç, como no teclado brasileiro
+    se(m == 256 && c == 99) {
+        r = 231;
+    }
+    se(m == 256 && c == 67) {
+        r = 199;
+    }
+    se(r == 0) {
+        int v = tec_letra(c);
+        se(v >= 0) {
+            r = tec_comp[(m - 256) * 12 + v];
+        }
+    }
+    se(r != 0) {
+        tec_emitir(r);
+        retorne;
+    }
+    // não combina: escreve o acento e depois o caractere
+    tec_emitir(tec_acento(m));
+    se(c != 32) {
+        tec_emitir(c);
+    }
+}
+
+// atualiza os modificadores. Devolve o caractere ou 0
+int tec_evento(int codigo, int valor) {
+    se(codigo == 42 || codigo == 54) {
+        tec_shift = tec_pressionada(valor);
+        retorne 0;
+    }
+    se(codigo == 29 || codigo == 97) {
+        tec_ctrl = tec_pressionada(valor);
+        retorne 0;
+    }
+    se(codigo == 58) {
+        se(valor == 1) {
+            tec_caps = 1 - tec_caps;
+        }
+        retorne 0;
+    }
+    // 0 = soltou. 1 = apertou e 2 = repetindo
+    se(valor == 0) {
+        retorne 0;
+    }
+    retorne tec_traduzir(codigo);
+}
+
+nulo tec_zerar() {
+    tec_shift = 0;
+    tec_ctrl = 0;
+    tec_caps = 0;
+    tec_morta = 0;
+    tec_fila_ini = 0;
+    tec_fila_fim = 0;
+}

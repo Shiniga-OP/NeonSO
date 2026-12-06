@@ -1,7 +1,7 @@
 // nucleo/cpu/arm64/mmu_arm64.fpb
 // MMU do ARM64: tabelas de 4 KB, blocos de 2 MB
 #incluir "../../../plataforma.fpb"
-#incluir "../../../drivers/terminal.fpb"
+#incluir "../../drivers/terminal.fpb"
 #incluir "../../memoria/paginas.fpb"
 
 // atributos(MAIR_EL1): 0 = dispositivo, 1 = Normal sem cache, 2 = Normal com cache
@@ -86,6 +86,29 @@ nulo mmu_espaco_mapear_usuario(longo espaco, longo bloco) {
     longo* t1 = (longo*)espaco;
     longo* t2 = (longo*)(t1[1] & 0xFFFFFFFFF000L);
     t2[(USUARIO_INICIO - RAM_INICIO) >> 21] = bloco | 0x749L;
+}
+
+// libera o quadro de vídeo ao EL0 neste espaço(sem cache, leitura e escrita). O resto da região continua só do núcleo
+nulo mmu_espaco_mapear_quadro(longo espaco) {
+    longo* t1 = (longo*)espaco;
+    longo* t2 = (longo*)(t1[1] & 0xFFFFFFFFF000L);
+    longo ini = (QUADRO - RAM_INICIO) >> 21;
+    longo n = QUADRO_TAM >> 21;
+    por(longo i = ini; i < ini + n; i++) {
+        t2[i] = (RAM_INICIO + (i << 21)) | 0x745L;
+    }
+}
+
+// 1 se o quadro de vídeo está liberado ao EL0 neste espaço
+longo mmu_espaco_tem_quadro(longo espaco) {
+    longo* t1 = (longo*)espaco;
+    longo* t2 = (longo*)(t1[1] & 0xFFFFFFFFF000L);
+    longo ini = (QUADRO - RAM_INICIO) >> 21;
+    // bit 6: acesso do EL0
+    se((t2[ini] & 0x40L) != 0) {
+        retorne 1;
+    }
+    retorne 0;
 }
 
 nulo mmu_espaco_destruir(longo espaco) {

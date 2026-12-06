@@ -1,53 +1,32 @@
 // nucleo/chamadas/chamadas.fpb
-// chamadas de sistema: número em x8, argumentos em x0 a x5, retorno em x0
-// erros voltam como o código de erro negativo
+// implementação das chamadas de sistema(sis_*) e o despachador do núcleo
+// o kernel define kernel_sem_processos
+#incluir "../../plataforma.fpb"
+#incluir "../drivers/terminal.fpb"
 #incluir "../cpu/cpu.fpb"
-
-#macro CHAMADA_LER 63 #macrofim
-#macro CHAMADA_ESCREVER 64 #macrofim
-#macro CHAMADA_FUTEX 98 #macrofim
-#macro CHAMADA_SAIR 93 #macrofim
-#macro CHAMADA_SAIR_GRUPO 94 #macrofim
-#macro CHAMADA_ABRIR 56 #macrofim
-#macro CHAMADA_FECHAR 57 #macrofim
-#macro CHAMADA_POSICIONAR 62 #macrofim
-#macro CHAMADA_DESMAPEAR 215 #macrofim
-#macro CHAMADA_CLONE 220 #macrofim
-#macro CHAMADA_MAPEAR 222 #macrofim
-#macro CHAMADA_ALEATORIO 278 #macrofim
-#macro CHAMADA_RELOGIO 113 #macrofim
-#macro CHAMADA_DORMIR 101 #macrofim
-#macro CHAMADA_PID 172 #macrofim
-#macro CHAMADA_TID 178 #macrofim
-#macro CHAMADA_CEDER 124 #macrofim
-
-estatico final longo ERRO_DESCRITOR_INVALIDO = -9;
-estatico final longo ERRO_SEM_MEMORIA = -12;
-estatico final longo ERRO_ARG_INVALIDO = -22;
-estatico final longo ERRO_NAO_IMPLEMENTADA = -38;
+#incluir "../memoria/memoria.fpb"
+#incluir "../processos/escalonador.fpb"
+#incluir "chamadas_numeros.fpb"
 
 estatico longo semente_aleatoria;
-// 1 enquanto um programa de usuário está rodando
-estatico int usuario_ativo;
 
-// descritor 1 e 2: UART e tela, com a tela atualizada uma vez só no fim
+// 1 se [ender, ender + tam) está dentro do bloco do usuário
+int ponteiro_valido(longo ender, longo tam) {
+    se(tam < 0 || tam > USUARIO_TAM) {
+        retorne 0;
+    }
+    retorne ender >= USUARIO_INICIO && ender <= USUARIO_INICIO + USUARIO_TAM - tam;
+}
+
+// descritor 1 e 2: UART e tela
 longo sis_escrever(longo descritor, longo buf, longo tam) {
     se(descritor != 1 && descritor != 2) {
         retorne ERRO_DESCRITOR_INVALIDO;
     }
-    car* t = (car*)buf;
-    por(longo i = 0; i < tam; i++) {
-        se(t[i] == 10) {
-            escrever_car((car)13);
-        }
-        escrever_car(t[i]);
-        con_saida(t[i]);
-    }
-    con_atualizar();
-    retorne tam;
+    retorne console_escrever(buf, tam);
 }
 
-// descritor 0(UART ou teclado): bloqueia até chegar 1 byte e devolve ele(leitura curta é válida)
+// descritor 0(UART): bloqueia até chegar 1 byte e devolve ele(leitura curta é válida)
 longo sis_ler(longo descritor, longo buf, longo tam) {
     se(descritor != 0) {
         retorne ERRO_DESCRITOR_INVALIDO;
@@ -56,7 +35,11 @@ longo sis_ler(longo descritor, longo buf, longo tam) {
         retorne 0;
     }
     car* t = (car*)buf;
-    t[0] = entrada_car();
+    int pronto = uart_tem_car();
+    enquanto(pronto == 0) {
+        pronto = uart_tem_car();
+    }
+    t[0] = obter_car();
     retorne 1;
 }
 
@@ -122,14 +105,14 @@ longo sis_dormir(longo ender) {
     retorne 0;
 }
 
-// programa de usuário: volta ao shell. Sem programa: encerra o sistema
+// programa de usuário: o kernel fica sem processos. Sem programa: encerra o sistema
 nulo sis_sair(longo codigo) {
     se(usuario_ativo == 1) {
         usuario_ativo = 0;
-        saida_tex("\n[usuario]: programa encerrou com código ");
-        saida_decimal(codigo);
-        saida_tex("\n");
-        voltar_ao_nc();
+        escrever_tex("\n[usuario]: programa encerrou com código ");
+        escrever_decimal(codigo);
+        escrever_tex("\n");
+        kernel_sem_processos();
     }
     escrever_tex("\n[sistema]: programa encerrou com código ");
     escrever_decimal(codigo);

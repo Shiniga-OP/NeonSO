@@ -1,0 +1,57 @@
+// nucleo/drivers/teclado.fpb
+// interface do teclado: só eventos crus. A tradução para texto fica no sistema
+// o dispositivo da placa vem de virtio/ (ou de outra pasta)
+#incluir "../../plataforma.fpb"
+#incluir "terminal.fpb"
+
+// qualquer teclado: entrega eventos de tecla
+#classe Teclado {
+    // 0 = ok
+    int iniciar() {
+        retorne 1;
+    }
+
+    // próximo evento de tecla sem tradução: código << 8 | valor(0 soltou, 1 apertou, 2 repetindo). -1 se não há. Não bloqueia
+    int ler_evento() {
+        retorne -1;
+    }
+}
+
+// o teclado em uso. Nulo até teclado_iniciar ou teclado_def
+estatico Teclado* teclado_principal;
+
+nulo teclado_def(Teclado* t) {
+    teclado_principal = t;
+}
+
+// o teclado desta placa
+Teclado* teclado_criar() {
+    #se(VIRT)
+        retorne teclado_virtio_criar();
+    #senao
+        retorne nulo;
+    #sefim
+}
+
+int teclado_iniciar() {
+    se(teclado_principal == nulo) {
+        teclado_principal = teclado_criar();
+    }
+    se(teclado_principal == nulo) {
+        escrever_tex("[teclado]: sem driver para esta placa\n");
+        retorne 1;
+    }
+    retorne teclado_principal.iniciar();
+}
+
+// próximo evento de tecla sem tradução, ou -1. Não bloqueia
+int teclado_ler_evento() {
+    se(teclado_principal == nulo) {
+        retorne -1;
+    }
+    retorne teclado_principal.ler_evento();
+}
+
+#se(VIRT)
+    #incluir "virtio/teclado_virtio.fpb"
+#sefim

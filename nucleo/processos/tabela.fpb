@@ -1,0 +1,113 @@
+// nucleo/processos/tabela.fpb
+// tabela de processos em EL0: estados, criação e liberação. Todos rodam no endereço USUARIO_INICIO
+#incluir "../../plataforma.fpb"
+#incluir "../cpu/cpu.fpb"
+#incluir "../cpu/supervisor.fpb"
+#incluir "../memoria/memoria.fpb"
+#incluir "../memoria/paginas.fpb"
+#incluir "../chamadas/disp.fpb"
+
+estatico final int PROCESSOS_MAX = 8;
+estatico final longo PRONTO = 1;
+// esperando um objeto de descritor ficar pronto para ler ou escrever
+estatico final longo BLOQUEADO = 2;
+estatico final longo DORMINDO = 3;
+estatico final longo ESPERANDO = 4;
+estatico final longo ZUMBI = 5;
+
+#espaco Processo {
+    longo estado;
+    longo pid;
+    longo bloco;
+    longo espaco;
+    longo sp;
+    longo pc;
+    longo estado_cpu;
+    longo acordar;
+    longo area;
+    longo pai;
+    longo codigo;
+    // objeto em que o processo está bloqueado, e 1 se espera para escrever
+    longo espera;
+    longo espera_escrita;
+    longo* regs;
+    // tabela de descritores: ponteiros para Disp
+    longo* descritores;
+}
+
+estatico longo[8] processos;
+estatico int atual;
+estatico longo proximo_pid;
+
+nulo liberar_memoria(Processo* p) {
+    disp_fechar_todos(p.descritores);
+    paginas_liberar(p.bloco);
+    mmu_espaco_destruir(p.espaco);
+    p.bloco = 0;
+    p.espaco = 0;
+}
+
+nulo liberar_processo(int i) {
+    Processo* p = (Processo*)processos[i];
+    liberar_memoria(p);
+    mliberar((nulo*)p.regs);
+    mliberar((nulo*)p.descritores);
+    mliberar((nulo*)p);
+    processos[i] = 0;
+}
+
+// aponta o bloco do usuário do espaço do processo para a memória dele
+nulo mapear_bloco(Processo* p) {
+    mmu_espaco_mapear_usuario(p.espaco, p.bloco);
+}
+
+// registradores zerados e entrada tirada do cabeçalho NE
+nulo preparar_inicio(Processo* p) {
+    por(int j = 0; j < CPU_NREGS; j++) {
+        p.regs[j] = 0;
+    }
+    longo* h = (longo*)p.bloco;
+    p.pc = h[1];
+    p.sp = ARGS_PAGINA;
+    p.estado_cpu = CPU_ESTADO_USUARIO;
+    p.area = AREA_INICIO;
+}
+
+// ocupa uma posição livre com memória e tabelas prontas. -1 = sem espaço
+int novo_processo() {
+    int i = 0;
+    enquanto(i < PROCESSOS_MAX && processos[i] != 0) {
+        i++;
+    }
+    se(i == PROCESSOS_MAX) {
+        retorne -1;
+    }
+    Processo* p = (Processo*)malocar(bytes(Processo));
+    se(p == nulo) {
+        retorne -1;
+    }
+    processos[i] = (longo)p;
+    p.regs = (longo*)malocar(CPU_NREGS * 8);
+    p.descritores = (longo*)malocar(DESCRITORES_MAX * 8);
+    se(p.descritores != nulo) {
+        por(int j = 0; j < DESCRITORES_MAX; j++) {
+            p.descritores[j] = 0;
+        }
+    }
+    p.bloco = paginas_alocar(9);
+    p.espaco = mmu_espaco_criar();
+    se(p.regs == nulo || p.descritores == nulo || p.bloco == 0 || p.espaco == 0) {
+        liberar_processo(i);
+        retorne -1;
+    }
+    mapear_bloco(p);
+    proximo_pid++;
+    p.pid = proximo_pid;
+    p.pai = 0;
+    p.codigo = 0;
+    p.espera = 0;
+    p.espera_escrita = 0;
+    p.acordar = 0;
+    p.estado = PRONTO;
+    retorne i;
+}

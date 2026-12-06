@@ -1,16 +1,24 @@
 // nucleo/kernel.fpb
 #macro PILHA_TAM 65536 #macrofim
+
 #incluir "cpu/partida.fpb"
-#incluir "../drivers/terminal.fpb"
-#incluir "../biblis/graficos.fpb"
-#incluir "../biblis/texto.fpb"
-#incluir "../biblis/entrada.fpb"
+#incluir "drivers/terminal.fpb"
+#incluir "drivers/video.fpb"
+#incluir "drivers/teclado.fpb"
 #incluir "cpu/cpu.fpb"
 #incluir "cpu/supervisor.fpb"
-#incluir "console/interpretador.fpb"
 #incluir "processos/processos.fpb"
+#incluir "chamadas/chamadas_usuario.fpb"
 #incluir "memoria/paginas.fpb"
 #incluir "memoria/memoria.fpb"
+
+// avisa na UART e para o processador
+nulo kernel_parar(car* motivo) {
+    escrever_tex("\n[Kernel]: ");
+    escrever_tex(motivo);
+    escrever_tex("\n[Kernel]: sistema parado\n");
+    cpu_parar();
+}
 
 nulo principal() {
     uart_config();
@@ -23,18 +31,24 @@ nulo principal() {
     con_iniciar();
     teclado_iniciar();
     cpu_config_interrupcoes();
-    // se o NC terminar ou não existir, fica o console do núcleo
+    // o NC é o primeiro processo: só volta aqui se não puder rodar
     usuario_executar();
-    interpretador_executar();
+    kernel_parar("o NC não foi iniciado");
 }
 
-// roda na pilha vazia, depois que voltar_ao_nc descarta a pilha
+// roda na pilha vazia, depois que kernel_sem_processos descarta a pilha
 nulo kernel_retomar() {
-    cpu_irq_ligar();
-    interpretador_executar();
+    kernel_parar("nenhum processo restante");
 }
 
-// descarta a pilha atual(inclusive o quadro da exceção) e volta ao NC
-nulo voltar_ao_nc() {
+// o último processo terminou: descarta a pilha atual(inclusive o quadro da exceção)
+nulo kernel_sem_processos() {
     cpu_pilha_voltar();
+}
+
+// o temporizador disparou em EL0: troca de processo se há programa de usuário rodando
+nulo kernel_preemptar(longo* q) {
+    se(usuario_ativo == 1) {
+        processos_preemptar(q);
+    }
 }

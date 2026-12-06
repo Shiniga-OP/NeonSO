@@ -1,0 +1,52 @@
+// nucleo/drivers/uart/pl011.fpb
+// PL011: virt do QEMU, Raspberry Pi
+#incluir "../terminal.fpb"
+#incluir "../../memoria/memoria.fpb"
+
+#classe Pl011 herda Uart {
+    longo base;
+    estatico final int REG_FR = 6;
+    estatico final int REG_CR = 12;
+
+    Pl011(longo b) {
+        base = b;
+    }
+
+    @sobrepor
+    nulo configurar() {
+        int* r = (int*)base;
+        r[REG_CR] = 0x301;
+    }
+
+    @sobrepor
+    nulo escrever(car c) {
+        car* dr = (car*)base;
+        dr[0] = c;
+    }
+
+    @sobrepor
+    int tem_car() {
+        int* r = (int*)base;
+        int fr = r[REG_FR] & 16;
+        se(fr == 0) {
+            retorne 1;
+        }
+        retorne 0;
+    }
+
+    @sobrepor
+    car obter() {
+        int* r = (int*)base;
+        car* dr = (car*)base;
+        int fr = r[REG_FR] & 16;
+        enquanto(fr != 0) {
+            fr = r[REG_FR] & 16;
+        }
+        retorne dr[0];
+    }
+}
+
+Uart* uart_pl011_criar() {
+    Uart* u = novo Pl011(UART_BASE);
+    retorne u;
+}

@@ -1,0 +1,110 @@
+// nucleo/chamadas/executar.fpb
+// executar: troca o programa do processo atual, com os argumentos copiados antes da troca
+#incluir "../../plataforma.fpb"
+#incluir "../cpu/cpu.fpb"
+#incluir "../memoria/paginas.fpb"
+#incluir "../processos/carregador.fpb"
+#incluir "../processos/tabela.fpb"
+#incluir "../processos/escalonador.fpb"
+#incluir "chamadas_numeros.fpb"
+#incluir "chamadas.fpb"
+
+// imagem da página de argumentos, montada antes de trocar o bloco do processo
+estatico longo[512] args_pagina;
+
+// copia o vetor de argumentos do usuário(endereços de textos, terminado em 0) para args_pagina:
+// argc, ponteiros e textos. Os ponteiros já valem os endereços finais. 0 = ok
+longo copiar_args(longo lista) {
+    por(int i = 0; i < 512; i++) {
+        args_pagina[i] = 0;
+    }
+    se(lista == 0) {
+        retorne 0;
+    }
+    car* texto = (car*)args_pagina;
+    longo pos = ARGS_TEXTOS;
+    int n = 0;
+    enquanto(1 == 1) {
+        se(ponteiro_valido(lista + n * 8, 8) == 0) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        longo* entrada = (longo*)(lista + n * 8);
+        longo ender = entrada[0];
+        se(ender == 0) {
+            pare;
+        }
+        se(n == ARGS_MAX) {
+            retorne ERRO_ARGS_GRANDES;
+        }
+        args_pagina[1 + n] = ARGS_PAGINA + pos;
+        n++;
+        enquanto(1 == 1) {
+            se(pos >= ARGS_TAM) {
+                retorne ERRO_ARGS_GRANDES;
+            }
+            se(ponteiro_valido(ender, 1) == 0) {
+                retorne ERRO_ARG_INVALIDO;
+            }
+            car* origem = (car*)ender;
+            texto[pos] = origem[0];
+            pos++;
+            ender++;
+            se(origem[0] == 0) {
+                pare;
+            }
+        }
+    }
+    args_pagina[0] = n;
+    retorne 0;
+}
+
+// grava args_pagina na última página do bloco
+nulo entregar_args(longo bloco) {
+    longo* destino = (longo*)(bloco + USUARIO_TAM - ARGS_TAM);
+    por(int i = 0; i < 512; i++) {
+        destino[i] = args_pagina[i];
+    }
+}
+
+// troca o programa do processo atual. Se falhar, o programa antigo continua
+nulo executar_programa(longo* q) {
+    Processo* p = (Processo*)processos[atual];
+    car[100] nome;
+    int n = 0;
+    int fim = 0;
+    enquanto(fim == 0) {
+        se(n == 100 || ponteiro_valido(cpu_arg(q, 0) + n, 1) == 0) {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+            retorne;
+        }
+        car* origem = (car*)(cpu_arg(q, 0) + n);
+        nome[n] = origem[0];
+        se(origem[0] == 0) {
+            fim = 1;
+        }
+        n++;
+    }
+    // os argumentos moram na memória antiga: copiados antes de trocar o bloco
+    longo erro_args = copiar_args(cpu_arg(q, 1));
+    se(erro_args != 0) {
+        cpu_def_ret(q, erro_args);
+        retorne;
+    }
+    longo bloco = paginas_alocar(9);
+    se(bloco == 0) {
+        cpu_def_ret(q, ERRO_SEM_MEMORIA);
+        retorne;
+    }
+    longo erro = carregar_no_bloco(nome, bloco);
+    se(erro != 0) {
+        paginas_liberar(bloco);
+        cpu_def_ret(q, erro);
+        retorne;
+    }
+    entregar_args(bloco);
+    paginas_liberar(p.bloco);
+    p.bloco = bloco;
+    mapear_bloco(p);
+    preparar_inicio(p);
+    restaurar_contexto(q);
+}

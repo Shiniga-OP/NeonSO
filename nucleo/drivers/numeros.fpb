@@ -1,0 +1,42 @@
+// nucleo/drivers/numeros.fpb
+// números como texto, escritos em um buffer. Não escreve em lugar nenhum: quem chama decide o destino
+
+// escreve "valor" em decimal em destino(mínimo 24 bytes), terminado em 0. Devolve o tamanho
+int decimal_em(longo valor, car* destino) {
+    car[24] tmp;
+    int n = 0;
+    int tam = 0;
+    se(valor == 0) {
+        destino[0] = '0';
+        destino[1] = 0;
+        retorne 1;
+    }
+    enquanto(valor > 0) {
+        tmp[n] = (car)((valor % 10) + 48);
+        valor = valor / 10;
+        n++;
+    }
+    enquanto(n > 0) {
+        n--;
+        destino[tam] = tmp[n];
+        tam++;
+    }
+    destino[tam] = 0;
+    retorne tam;
+}
+
+// 16 dígitos hexadecimais, sem prefixo, em destino(mínimo 17 bytes), terminado em 0. Devolve o tamanho
+int hex_em(longo valor, car* destino) {
+    int tam = 0;
+    por(int i = 60; i >= 0; i = i - 4) {
+        longo n = (valor >> i) & 15;
+        se(n > 9) {
+            destino[tam] = (car)(n + 87);
+        } senao {
+            destino[tam] = (car)(n + 48);
+        }
+        tam++;
+    }
+    destino[tam] = 0;
+    retorne tam;
+}

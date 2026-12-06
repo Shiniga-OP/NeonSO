@@ -1,0 +1,21 @@
+// nucleo/cpu/arm64/config_arm64.fpb
+// configuração do núcleo em duas etapas: base(exceções e MMU) e interrupções
+#incluir "../../../plataforma.fpb"
+#incluir "../cpu.fpb"
+#incluir "mmu_arm64.fpb"
+#incluir "gic_v2.fpb"
+#incluir "temporizador_arm64.fpb"
+#incluir "excecoes_arm64.fpb"
+
+// vetores de exceção e MMU: primeira etapa do núcleo
+nulo cpu_config_base() {
+    excecoes_config();
+    mmu_config();
+}
+
+// controlador de interrupções e temporizador, e liga as interrupções
+nulo cpu_config_interrupcoes() {
+    gic_config();
+    temporizador_config();
+    cpu_irq_ligar();
+}

@@ -1,0 +1,105 @@
+// nucleo/drivers/virtio/teclado_virtio.fpb
+// virtio-input(dispositivo 18), só a fila de eventos, sem interrupção
+#incluir "../teclado.fpb"
+#incluir "../../../plataforma.fpb"
+#incluir "virtio.fpb"
+
+#classe TecladoVirtio herda Teclado {
+    longo base;
+    // quantos eventos já foram lidos do anel usado
+    int ultimo;
+
+    // entrega o buffer id de volta ao dispositivo
+    nulo devolver(int id) {
+        int* r = (int*)base;
+        curto* disp = (curto*)DMA_TEC_DISP;
+        curto idx = disp[1];
+        disp[2 + (idx & 7)] = (curto)id;
+        disp[1] = (curto)(idx + 1);
+        #instrucao<BARREIRA_DADOS>;
+        r[VIO_FILA_NOTIFICAR] = 0;
+    }
+
+    @sobrepor
+    int iniciar() {
+        base = virtio_encontrar(18);
+        se(base == 0) {
+            escrever_tex("[teclado]: virtio-input não encontrado\n");
+            retorne 1;
+        }
+        escrever_tex("[teclado]: encontrado em 0x");
+        escrever_hex(base);
+        escrever_tex("\n");
+        longo* desc = (longo*)DMA_TEC_DESC;
+        curto* disp = (curto*)DMA_TEC_DISP;
+        curto* usado = (curto*)DMA_TEC_USADO;
+        longo* eventos = (longo*)DMA_TEC_EVENTOS;
+        por(int i = 0; i < 16; i = i + 1) {
+            desc[i] = 0;
+            disp[i] = 0;
+        }
+        por(int i = 0; i < 64; i = i + 1) {
+            usado[i] = 0;
+        }
+        por(int i = 0; i < 8; i = i + 1) {
+            eventos[i] = 0;
+        }
+        // 8 buffers de 8 bytes, só de gravação, todos entregues ao dispositivo
+        por(int i = 0; i < 8; i = i + 1) {
+            desc[i * 2] = DMA_TEC_EVENTOS + ((longo)i * 8);
+            desc[i * 2 + 1] = 0x200000008L;
+            disp[2 + i] = (curto)i;
+        }
+        disp[1] = 8;
+        virtio_iniciar(base, DMA_TEC_DESC, DMA_TEC_DISP, DMA_TEC_USADO);
+        int* r = (int*)base;
+        #instrucao<BARREIRA_DADOS>;
+        r[VIO_FILA_NOTIFICAR] = 0;
+        ultimo = 0;
+        escrever_tex("[teclado]: pronto\n");
+        retorne 0;
+    }
+
+    // tira o próximo evento do anel usado: tipo << 24 | código << 8 | valor. -1 se não há nenhum
+    int proximo_bruto() {
+        int* r = (int*)base;
+        int* usado32 = (int*)DMA_TEC_USADO;
+        curto* usado = (curto*)DMA_TEC_USADO;
+        se(usado[1] == (curto)ultimo) {
+            retorne -1;
+        }
+        #instrucao<BARREIRA_DADOS>;
+        int k = ultimo & 7;
+        int id = usado32[1 + k * 2];
+        curto* ev = (curto*)(DMA_TEC_EVENTOS + ((longo)id * 8));
+        int* ev32 = (int*)(DMA_TEC_EVENTOS + ((longo)id * 8));
+        // evento: tipo(2 bytes), código(2 bytes), valor(4 bytes)
+        int tipo = ev[0];
+        int codigo = ev[1];
+        int valor = ev32[1];
+        ultimo++;
+        este.devolver(id);
+        r[VIO_INT_ACK] = 1;
+        retorne (tipo << 24) | (codigo << 8) | (valor & 255);
+    }
+
+    @sobrepor
+    int ler_evento() {
+        se(base == 0) {
+            retorne -1;
+        }
+        int e = este.proximo_bruto();
+        enquanto(e >= 0) {
+            se((e >> 24) == 1) {
+                retorne e & 0xFFFFFF;
+            }
+            e = este.proximo_bruto();
+        }
+        retorne -1;
+    }
+}
+
+Teclado* teclado_virtio_criar() {
+    Teclado* t = novo TecladoVirtio;
+    retorne t;
+}

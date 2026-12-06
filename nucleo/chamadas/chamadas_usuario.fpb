@@ -1,0 +1,189 @@
+// nucleo/chamadas/chamadas_usuario.fpb
+// chamadas de sistema vindas do EL0: clonar, esperar, mapear e as demais(executar está em executar.fpb, descritores em chamadas_descritores.fpb)
+#incluir "../../plataforma.fpb"
+#incluir "../drivers/terminal.fpb"
+#incluir "../cpu/cpu.fpb"
+#incluir "../processos/carregador.fpb"
+#incluir "../processos/tabela.fpb"
+#incluir "../processos/escalonador.fpb"
+#incluir "../processos/encerramento.fpb"
+#incluir "chamadas.fpb"
+#incluir "executar.fpb"
+#incluir "chamadas_descritores.fpb"
+
+longo mapear_no_processo(Processo* p, longo tam) {
+    se(tam <= 0) {
+        retorne ERRO_ARG_INVALIDO;
+    }
+    se(tam > AREA_FIM - AREA_INICIO) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    tam = ((tam + 4095) >> 12) << 12;
+    se(p.area + tam > AREA_FIM) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    longo ender = USUARIO_INICIO + p.area;
+    p.area += tam;
+    retorne ender;
+}
+
+// cria uma cópia do processo atual. O filho recebe 0, o pai recebe o PID do filho
+longo clonar_processo(longo* q) {
+    Processo* pai = (Processo*)processos[atual];
+    int i = novo_processo();
+    se(i < 0) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    Processo* filho = (Processo*)processos[i];
+    longo* origem = (longo*)pai.bloco;
+    longo* destino = (longo*)filho.bloco;
+    longo total = USUARIO_TAM >> 3;
+    por(longo j = 0; j < total; j++) {
+        destino[j] = origem[j];
+    }
+    cpu_sincronizar_codigo();
+    por(int j = 0; j < CPU_NREGS; j++) {
+        filho.regs[j] = cpu_reg(q, j);
+    }
+    filho.regs[CPU_REG_RET] = 0;
+    filho.pc = cpu_pc(q);
+    filho.estado_cpu = cpu_estado(q);
+    filho.sp = cpu_sp_usuario();
+    filho.area = pai.area;
+    // o filho herda os descritores e o acesso ao quadro de vídeo
+    disp_copiar(pai.descritores, filho.descritores);
+    se(mmu_espaco_tem_quadro(pai.espaco) == 1) {
+        mmu_espaco_mapear_quadro(filho.espaco);
+    }
+    filho.pai = pai.pid;
+    retorne filho.pid;
+}
+
+nulo esperar_filho(longo* q) {
+    Processo* p = (Processo*)processos[atual];
+    longo alvo = cpu_arg(q, 0);
+    se(cpu_arg(q, 1) != 0 && ponteiro_valido(cpu_arg(q, 1), 4) == 0) {
+        cpu_def_ret(q, ERRO_ARG_INVALIDO);
+        retorne;
+    }
+    int filhos = 0;
+    por(int i = 0; i < PROCESSOS_MAX; i++) {
+        se(processos[i] != 0) {
+            Processo* filho = (Processo*)processos[i];
+            se(filho.pai == p.pid && (alvo == -1 || alvo == filho.pid)) {
+                filhos++;
+                se(filho.estado == ZUMBI) {
+                    se(cpu_arg(q, 1) != 0) {
+                        int* estado = (int*)cpu_arg(q, 1);
+                        estado[0] = (int)((filho.codigo & 255) << 8);
+                    }
+                    cpu_def_ret(q, filho.pid);
+                    liberar_processo(i);
+                    retorne;
+                }
+            }
+        }
+    }
+    se(filhos == 0) {
+        cpu_def_ret(q, ERRO_SEM_FILHOS);
+        retorne;
+    }
+    // volta para o próprio svc quando um filho terminar
+    cpu_repetir_chamada(q);
+    p.estado = ESPERANDO;
+    processos_preemptar(q);
+}
+
+// chamada de sistema vinda do EL0
+nulo processos_chamada(longo* q) {
+    Processo* p = (Processo*)processos[atual];
+    longo num = cpu_num_chamada(q);
+    se(num == CHAMADA_ESCREVER) {
+        fd_transferir(p, q, 1);
+        retorne;
+    }
+    se(num == CHAMADA_LER) {
+        fd_transferir(p, q, 0);
+        retorne;
+    }
+    se(num == CHAMADA_ABRIR) {
+        fd_abrir(p, q);
+        retorne;
+    }
+    se(num == CHAMADA_FECHAR) {
+        fd_fechar(p, q);
+        retorne;
+    }
+    se(num == CHAMADA_CONTROLAR) {
+        fd_controlar(p, q);
+        retorne;
+    }
+    se(num == CHAMADA_SAIR || num == CHAMADA_SAIR_GRUPO) {
+        encerrar_atual(q, cpu_arg(q, 0));
+        retorne;
+    }
+    se(num == CHAMADA_CLONE) {
+        cpu_def_ret(q, clonar_processo(q));
+        retorne;
+    }
+    se(num == CHAMADA_EXECUTAR) {
+        executar_programa(q);
+        retorne;
+    }
+    se(num == CHAMADA_ESPERAR) {
+        esperar_filho(q);
+        retorne;
+    }
+    se(num == CHAMADA_DORMIR) {
+        se(ponteiro_valido(cpu_arg(q, 0), 16) == 0) {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+            retorne;
+        }
+        longo* t = (longo*)cpu_arg(q, 0);
+        longo freq = cpu_frequencia();
+        p.acordar = cpu_contador() + t[0] * freq + t[1] * freq / 1000000000L;
+        p.estado = DORMINDO;
+        cpu_def_ret(q, 0);
+        processos_preemptar(q);
+        retorne;
+    }
+    se(num == CHAMADA_CEDER) {
+        cpu_def_ret(q, 0);
+        processos_preemptar(q);
+        retorne;
+    }
+    se(num == CHAMADA_PID || num == CHAMADA_TID) {
+        cpu_def_ret(q, p.pid);
+        retorne;
+    }
+    se(num == CHAMADA_MAPEAR) {
+        // com MAP_ANONYMOUS(0x20) é memória comum, senão mapeia o descritor(x4)
+        se((cpu_arg(q, 3) & 0x20) != 0) {
+            cpu_def_ret(q, mapear_no_processo(p, cpu_arg(q, 1)));
+        } senao {
+            fd_mapear(p, q);
+        }
+        retorne;
+    }
+    se(num == CHAMADA_DESMAPEAR) {
+        cpu_def_ret(q, 0);
+        retorne;
+    }
+    se(num == CHAMADA_RELOGIO) {
+        se(ponteiro_valido(cpu_arg(q, 1), 16) == 1) {
+            cpu_def_ret(q, sis_relogio(cpu_arg(q, 1)));
+        } senao {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+        }
+        retorne;
+    }
+    se(num == CHAMADA_ALEATORIO) {
+        se(ponteiro_valido(cpu_arg(q, 0), cpu_arg(q, 1)) == 1) {
+            cpu_def_ret(q, sis_aleatorio(cpu_arg(q, 0), cpu_arg(q, 1)));
+        } senao {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+        }
+        retorne;
+    }
+    cpu_def_ret(q, ERRO_NAO_IMPLEMENTADA);
+}

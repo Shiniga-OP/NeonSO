@@ -1,0 +1,90 @@
+// nucleo/chamadas/chamadas_descritores.fpb
+// chamadas de sistema sobre descritores vindas do EL0: abrir, fechar, ler, escrever, mapear de dispositivo e controlar
+#incluir "../../plataforma.fpb"
+#incluir "../cpu/cpu.fpb"
+#incluir "../processos/tabela.fpb"
+#incluir "../processos/escalonador.fpb"
+#incluir "chamadas_numeros.fpb"
+#incluir "chamadas.fpb"
+#incluir "disp.fpb"
+
+// o processo espera o objeto ficar pronto. A chamada volta para o próprio svc quando ele estiver
+nulo bloquear(Processo* p, Disp* d, int escrita, longo* q) {
+    cpu_repetir_chamada(q);
+    p.estado = BLOQUEADO;
+    p.espera = (longo)d;
+    p.espera_escrita = escrita;
+    processos_preemptar(q);
+}
+
+nulo fd_abrir(Processo* p, longo* q) {
+    car[64] nome;
+    int n = 0;
+    int fim = 0;
+    enquanto(fim == 0) {
+        se(n == 64 || ponteiro_valido(cpu_arg(q, 1) + n, 1) == 0) {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+            retorne;
+        }
+        car* origem = (car*)(cpu_arg(q, 1) + n);
+        nome[n] = origem[0];
+        se(origem[0] == 0) {
+            fim = 1;
+        }
+        n++;
+    }
+    cpu_def_ret(q, disp_abrir(p.descritores, nome));
+}
+
+nulo fd_fechar(Processo* p, longo* q) {
+    cpu_def_ret(q, disp_fechar(p.descritores, cpu_arg(q, 0)));
+}
+
+// ler(0) ou escrever(1): descritor x0, buffer x1, tamanho x2
+nulo fd_transferir(Processo* p, longo* q, int escrita) {
+    Disp* d = disp_obter(p.descritores, cpu_arg(q, 0));
+    se(d == nulo) {
+        cpu_def_ret(q, ERRO_DESCRITOR_INVALIDO);
+        retorne;
+    }
+    se(ponteiro_valido(cpu_arg(q, 1), cpu_arg(q, 2)) == 0) {
+        cpu_def_ret(q, ERRO_ARG_INVALIDO);
+        retorne;
+    }
+    longo r = 0;
+    se(escrita == 1) {
+        r = d.escrever(cpu_arg(q, 1), cpu_arg(q, 2));
+    } senao {
+        r = d.ler(cpu_arg(q, 1), cpu_arg(q, 2));
+    }
+    se(r == ERRO_AGUARDAR) {
+        bloquear(p, d, escrita, q);
+        retorne;
+    }
+    cpu_def_ret(q, r);
+}
+
+// mmap de um descritor: tamanho x1, descritor x4
+nulo fd_mapear(Processo* p, longo* q) {
+    Disp* d = disp_obter(p.descritores, cpu_arg(q, 4));
+    se(d == nulo) {
+        cpu_def_ret(q, ERRO_DESCRITOR_INVALIDO);
+        retorne;
+    }
+    cpu_def_ret(q, d.mapear(p.espaco, cpu_arg(q, 1)));
+}
+
+// ioctl: descritor x0, comando x1, argumento x2. Os comandos usam uma estrutura de até 32 bytes
+nulo fd_controlar(Processo* p, longo* q) {
+    Disp* d = disp_obter(p.descritores, cpu_arg(q, 0));
+    se(d == nulo) {
+        cpu_def_ret(q, ERRO_DESCRITOR_INVALIDO);
+        retorne;
+    }
+    longo arg = cpu_arg(q, 2);
+    se(arg != 0 && ponteiro_valido(arg, 32) == 0) {
+        cpu_def_ret(q, ERRO_ARG_INVALIDO);
+        retorne;
+    }
+    cpu_def_ret(q, d.controlar(cpu_arg(q, 1), arg));
+}

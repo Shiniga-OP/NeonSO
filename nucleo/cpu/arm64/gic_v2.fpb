@@ -1,8 +1,7 @@
 // nucleo/cpu/arm64/gic_v2.fpb
-// GICv2 da máquina virt
+// GICv2 da máquina virt: só o controlador. O tratador da interrupção está em excecoes_arm64.fpb
 #incluir "../../../plataforma.fpb"
-#incluir "../../processos/processos.fpb"
-#incluir "temporizador_arm64.fpb"
+#incluir "../../drivers/terminal.fpb"
 
 // posições em int: byte / 4
 estatico final int GICD_CTLR = 0;
@@ -26,29 +25,4 @@ nulo gic_config() {
     c[GICC_PRIORIDADE] = 0xF0;
     c[GICC_CTLR] = 1;
     escrever_tex("[GIC]: configurado\n");
-}
-
-@excecao
-nulo caso_irq() {
-    int* c = (int*)GICC_BASE;
-    int valor = c[GICC_RECONHECER];
-    int id = valor & 0x3FF;
-    // 1023: interrupção falsa, não precisa avisar o fim
-    se(id == 1023) {
-        retorne;
-    }
-    se(id == TEMPORIZADOR_ID) {
-        temporizador_tratar();
-    } senao {
-        escrever_tex("[GIC]: interrupção sem tratador: ");
-        escrever_decimal(id);
-        escrever_tex("\n");
-    }
-    c[GICC_FIM] = valor;
-    // o tempo do processo acabou: troca, se a interrupção veio do EL0
-    longo q = #ler_reg<QUADRO_EXCECAO>;
-    longo* quadro = (longo*)q;
-    se(id == TEMPORIZADOR_ID && usuario_ativo == 1 && (quadro[33] & 15) == 0) {
-        processos_preemptar(quadro);
-    }
 }
