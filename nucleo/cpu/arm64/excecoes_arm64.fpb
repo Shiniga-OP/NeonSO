@@ -1,5 +1,9 @@
-// nucleo/excecoes.fpb
-#incluir "gic.fpb"
+// nucleo/cpu/arm64/excecoes_arm64.fpb
+// vetores de exceção, tela de erro grave, tratador síncrono e configuração do núcleo
+#incluir "gic_v2.fpb"
+#incluir "mmu_arm64.fpb"
+#incluir "../../chamadas/chamadas.fpb"
+#incluir "../../processos/processos.fpb"
 
 @alinhado(2048)
 estatico int[512] vetores;
@@ -121,8 +125,21 @@ nulo fatal(car* tipo) {
 @excecao
 nulo caso_sincrona() {
     longo ec = (#ler_reg<ESR_EL1> >> 26) & 0x3F;
+    // quadro: x0 a x30 nas posições 0 a 30, ELR_EL1 na 32 e SPSR_EL1 na 33
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    longo* quadro = (longo*)q;
+    // modo 0 = veio do EL0
+    longo modo = quadro[33] & 15;
     se(ec == 0x15) {
-        escrever_tex("[Sistema]: chamada de sistema recebida\n");
+        se(modo == 0) {
+            processos_chamada(quadro);
+        } senao {
+            quadro[0] = sis_despachar(quadro[8], quadro[0], quadro[1], quadro[2], quadro[3], quadro[4], quadro[5]);
+        }
+        retorne;
+    }
+    se(usuario_ativo == 1 && modo == 0) {
+        processos_falha(quadro);
         retorne;
     }
     fatal("Exceção síncrona");
@@ -159,4 +176,27 @@ nulo excecoes_config() {
     #escrever_reg<VBAR_EL1, (longo)vetores>;
     #instrucao<BARREIRA_INST>;
     escrever_tex("[EXC]: vetores de exceção configurados\n");
+}
+
+// vetores de exceção e MMU: primeira etapa do núcleo
+nulo cpu_config_base() {
+    excecoes_config();
+    mmu_config();
+}
+
+// controlador de interrupções e temporizador, e liga as interrupções
+nulo cpu_config_interrupcoes() {
+    gic_config();
+    temporizador_config();
+    cpu_irq_ligar();
+}
+
+// descarta a pilha atual(inclusive o quadro da exceção) e recomeça em kernel_retomar
+@nua
+nulo cpu_pilha_voltar() {
+    #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
+    kernel_retomar();
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
 }

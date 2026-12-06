@@ -1,0 +1,241 @@
+// nucleo/console/interpretador.fpb
+// linha de comandos: edita a linha digitada e executa comandos com nome e argumento
+#incluir "../cpu/cpu.fpb"
+
+estatico car[128] linha;
+estatico int linha_tam;
+
+// saída unificada: UART e tela
+nulo saida_tex(car* t) {
+    escrever_tex(t);
+    con_tex(t);
+}
+
+nulo saida_car(car c) {
+    escrever_car(c);
+    con_car(c);
+}
+
+// recua o cursor e apaga o último caractere nos dois destinos
+nulo saida_apagar() {
+    escrever_car((car)8);
+    escrever_car(' ');
+    escrever_car((car)8);
+    con_car((car)8);
+}
+
+nulo saida_decimal(longo valor) {
+    car[24] tmp;
+    int n = 0;
+    se(valor == 0) {
+        saida_car('0');
+        retorne;
+    }
+    enquanto(valor > 0) {
+        tmp[n] = (car)((valor % 10) + 48);
+        valor = valor / 10;
+        n++;
+    }
+    enquanto(n > 0) {
+        n--;
+        saida_car(tmp[n]);
+    }
+}
+
+nulo mostrar_convite() {
+    saida_tex("~ $ ");
+}
+
+// 1 se os dois textos são iguais
+int textos_iguais(car* a, car* b) {
+    int i = 0;
+    enquanto(a[i] != 0 && a[i] == b[i]) {
+        i++;
+    }
+    retorne a[i] == b[i];
+}
+
+// cor 0xAARRGGBB pelo nome, ou 0 se o nome não existe
+longo cor_por_nome(car* nome) {
+    se(textos_iguais(nome, "preto") == 1) {
+        retorne 0xFF000000L;
+    }
+    se(textos_iguais(nome, "branco") == 1) {
+        retorne 0xFFFFFFFFL;
+    }
+    se(textos_iguais(nome, "vermelho") == 1) {
+        retorne 0xFFFF0000L;
+    }
+    se(textos_iguais(nome, "verde") == 1) {
+        retorne 0xFF00FF00L;
+    }
+    se(textos_iguais(nome, "azul") == 1) {
+        retorne 0xFF0000FFL;
+    }
+    retorne 0;
+}
+
+nulo mostrar_ajuda() {
+    saida_tex("ajuda: lista os comandos\n");
+    saida_tex("versao: versão do kernel\n");
+    saida_tex("limpar: limpa a tela\n");
+    saida_tex("eco <texto>: repete o texto\n");
+    saida_tex("fundo <cor>: muda a cor do fundo\n");
+    saida_tex("letra <cor>: muda a cor da letra\n");
+    saida_tex("tempo: segundos desde a inicialização\n");
+    saida_tex("memoria: memória livre no heap\n");
+    saida_tex("memteste: aloca e libera blocos\n");
+    saida_tex("usuario: roda o programa de usuário(EL0)\n");
+    saida_tex("svc: chamada de sistema de teste\n");
+    saida_tex("falha: lê um endereço inválido\n");
+}
+
+nulo comando_memteste() {
+    nulo* a = malocar(100);
+    nulo* b = malocar(200);
+    saida_tex("livre com 2 blocos: ");
+    saida_decimal(memoria_livre());
+    saida_tex("\n");
+    mliberar(a);
+    mliberar(b);
+    saida_tex("livre após liberar: ");
+    saida_decimal(memoria_livre());
+    saida_tex("\n");
+}
+
+nulo comando_tempo() {
+    longo freq = cpu_frequencia();
+    longo cont = cpu_contador();
+    saida_decimal(cont / freq);
+    saida_tex(" s\n");
+}
+
+nulo comando_fundo(car* nome) {
+    longo cor = cor_por_nome(nome);
+    se(cor == 0) {
+        saida_tex("cores: preto branco vermelho verde azul\n");
+        retorne;
+    }
+    con_bg = (int)cor;
+    limpar_tela(cor);
+    con_col = 0;
+    con_lin = 0;
+    att_tela();
+}
+
+nulo comando_letra(car* nome) {
+    longo cor = cor_por_nome(nome);
+    se(cor == 0) {
+        saida_tex("cores: preto branco vermelho verde azul\n");
+        retorne;
+    }
+    con_fg = (int)cor;
+}
+
+// separa a linha em comando e argumento e executa
+nulo executar_linha() {
+    int i = 0;
+    enquanto(linha[i] == ' ') {
+        i++;
+    }
+    car* cmd = (car*)((longo)linha + i);
+    se(cmd[0] == 0) {
+        retorne;
+    }
+    int j = 0;
+    enquanto(cmd[j] != 0 && cmd[j] != ' ') {
+        j++;
+    }
+    car* arg = (car*)((longo)cmd + j);
+    se(arg[0] == ' ') {
+        arg[0] = 0;
+        arg = (car*)((longo)arg + 1);
+        enquanto(arg[0] == ' ') {
+            arg = (car*)((longo)arg + 1);
+        }
+    }
+    se(textos_iguais(cmd, "ajuda") == 1) {
+        mostrar_ajuda();
+        retorne;
+    }
+    se(textos_iguais(cmd, "versao") == 1) {
+        saida_tex("Neon 0.0.2\n");
+        retorne;
+    }
+    se(textos_iguais(cmd, "limpar") == 1) {
+        con_limpar();
+        retorne;
+    }
+    se(textos_iguais(cmd, "eco") == 1) {
+        saida_tex(arg);
+        saida_tex("\n");
+        retorne;
+    }
+    se(textos_iguais(cmd, "fundo") == 1) {
+        comando_fundo(arg);
+        retorne;
+    }
+    se(textos_iguais(cmd, "letra") == 1) {
+        comando_letra(arg);
+        retorne;
+    }
+    se(textos_iguais(cmd, "tempo") == 1) {
+        comando_tempo();
+        retorne;
+    }
+    se(textos_iguais(cmd, "memoria") == 1) {
+        saida_decimal(memoria_livre());
+        saida_tex(" bytes livres\n");
+        retorne;
+    }
+    se(textos_iguais(cmd, "memteste") == 1) {
+        comando_memteste();
+        retorne;
+    }
+    se(textos_iguais(cmd, "usuario") == 1) {
+        usuario_executar();
+        retorne;
+    }
+    se(textos_iguais(cmd, "svc") == 1) {
+        #chamada_sistema 1, 1, "ola via svc\n", 12;
+        retorne;
+    }
+    se(textos_iguais(cmd, "falha") == 1) {
+        longo* p = (longo*)0x80000000L;
+        longo v = p[0];
+        retorne;
+    }
+    saida_tex("comando desconhecido: ");
+    saida_tex(cmd);
+    saida_tex("\n");
+}
+
+nulo interpretador_executar() {
+    linha_tam = 0;
+    mostrar_convite();
+    enquanto(1 == 1) {
+        car c = entrada_car();
+        se(c == 13 || c == 10) {
+            saida_tex("\n");
+            linha[linha_tam] = 0;
+            executar_linha();
+            linha_tam = 0;
+            mostrar_convite();
+        } senao se(c == 127 || c == 8) {
+            se(linha_tam > 0) {
+                linha_tam--;
+                // letra acentuada tem 2 bytes: volta até o primeiro
+                int b = linha[linha_tam] & 192;
+                enquanto(b == 128 && linha_tam > 0) {
+                    linha_tam--;
+                    b = linha[linha_tam] & 192;
+                }
+                saida_apagar();
+            }
+        } senao se(c >= 32 && linha_tam < 127) {
+            linha[linha_tam] = c;
+            linha_tam++;
+            saida_car(c);
+        }
+    }
+}

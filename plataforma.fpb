@@ -1,0 +1,58 @@
+// plataforma.fpb
+// endereços fixos:
+// programa de usuário(EL0): 1 bloco de 2 MB, carregado do disco pelo bootloader
+#macro USUARIO_INICIO 0x46000000L #macrofim
+#macro USUARIO_TAM 0x200000L #macrofim
+#macro PROGRAMA_SETOR 1024L #macrofim
+
+// última página do bloco do usuário: argc, argv e os textos dos argumentos. A pilha começa logo abaixo
+#macro ARGS_TAM 4096L #macrofim
+#macro ARGS_PAGINA (USUARIO_INICIO + USUARIO_TAM - ARGS_TAM) #macrofim
+#macro ARGS_MAX 32 #macrofim
+// onde começam os textos na página: argc + argv(ARGS_MAX + 1 ponteiros), 8 bytes cada
+#macro ARGS_TEXTOS 272L #macrofim
+
+// máquina virt do QEMU. Trocar de placa é trocar este macro
+#macro VIRT 1 #macrofim
+// processador da placa
+#macro CPU_ARM64 1 #macrofim
+
+#se(VIRT)
+    // dispositivos
+    #macro GICD_BASE 0x08000000L #macrofim
+    #macro GICC_BASE 0x08010000L #macrofim
+    #macro UART_BASE 0x09000000L #macrofim
+    // virtio-mmio: 32 slots seguidos
+    #macro VIRTIO_BASE 0x0a000000L #macrofim
+    #macro VIRTIO_PASSO 512L #macrofim
+    #macro VIRTIO_SLOTS 32 #macrofim
+    
+    // RAM
+    #macro RAM_INICIO 0x40000000L #macrofim
+    #macro KERNEL_INICIO 0x40200000L #macrofim
+    // pixels em BGRA de 32 bits, lidos como 0xAARRGGBB. Reserva de 4 MB
+    #macro QUADRO 0x44000000L #macrofim
+    #macro QUADRO_TAM 0x400000L #macrofim
+    #macro HEAP_INICIO 0x45000000L #macrofim
+    #macro HEAP_TAM 0x1000000L #macrofim
+    
+    // região de 2 MB sem cache, compartilhada com os dispositivos
+    // fica logo depois do quadro de vídeo
+    #macro DMA_BASE 0x44400000L #macrofim
+    #macro DMA_TAM 0x200000L #macrofim
+    // virtio-gpu: anéis e buffers de requisição e resposta
+    #macro DMA_GPU_DESC 0x44400000L #macrofim
+    #macro DMA_GPU_DISP 0x44401000L #macrofim
+    #macro DMA_GPU_USADO 0x44402000L #macrofim
+    #macro DMA_GPU_REQ 0x44403000L #macrofim
+    #macro DMA_GPU_RESP 0x44403100L #macrofim
+    // virtio-input(teclado): anéis e 8 eventos de 8 bytes
+    #macro DMA_TEC_DESC 0x44404000L #macrofim
+    #macro DMA_TEC_DISP 0x44405000L #macrofim
+    #macro DMA_TEC_USADO 0x44406000L #macrofim
+    #macro DMA_TEC_EVENTOS 0x44407000L #macrofim
+
+    // páginas do alocador, depois do bloco do usuário
+    #macro PAGINAS_INICIO 0x46200000L #macrofim
+    #macro PAGINAS_FIM 0x48000000L #macrofim
+#sefim

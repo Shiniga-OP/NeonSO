@@ -1,0 +1,145 @@
+// nucleo/memoria/paginas.fpb
+// alocador de pares: blocos de 2^ordem páginas de 4 KB
+#incluir "../../plataforma.fpb"
+#incluir "../cpu/cpu.fpb"
+
+estatico final int ORDEM_MAX = 9;
+estatico final int SEM_BLOCO = 99;
+
+estatico longo[10] listas;
+estatico longo base_paginas;
+estatico longo total_paginas;
+estatico byte* ordem_livre;
+estatico byte* ordem_usada;
+estatico int* refs;
+
+longo ender_de(longo i) {
+    retorne base_paginas + (i << 12);
+}
+
+#espaco Bloco {
+    Bloco* prox;
+    Bloco* ant;
+}
+
+nulo inserir(longo i, int ordem) {
+    Bloco* b = (Bloco*)ender_de(i);
+    b.prox = (Bloco*)listas[ordem];
+    b.ant = nulo;
+    se(b.prox != nulo) {
+        b.prox.ant = b;
+    }
+    listas[ordem] = (longo)b;
+    ordem_livre[i] = (byte)ordem;
+}
+
+nulo retirar(longo i, int ordem) {
+    Bloco* b = (Bloco*)ender_de(i);
+    se(b.ant != nulo) {
+        b.ant.prox = b.prox;
+    } senao {
+        listas[ordem] = (longo)b.prox;
+    }
+    se(b.prox != nulo) {
+        b.prox.ant = b.ant;
+    }
+    ordem_livre[i] = (byte)SEM_BLOCO;
+}
+
+nulo juntar(longo i, int ordem) {
+    enquanto(ordem < ORDEM_MAX) {
+        longo par = i ^ (1L << ordem);
+        se(par >= total_paginas) {
+            pare;
+        }
+        se(ordem_livre[par] != ordem) {
+            pare;
+        }
+        retirar(par, ordem);
+        i = i & par;
+        ordem++;
+    }
+    inserir(i, ordem);
+}
+
+// "inicio" alinhado em 2 MB
+nulo paginas_iniciar(longo inicio, longo fim) {
+    base_paginas = inicio;
+    total_paginas = (fim - inicio) >> 12;
+    ordem_livre = (byte*)inicio;
+    ordem_usada = (byte*)(inicio + total_paginas);
+    longo ender_refs = (inicio + total_paginas * 2 + 3) & -4L;
+    refs = (int*)ender_refs;
+    longo reservadas = (ender_refs + total_paginas * 4 - inicio + 4095) >> 12;
+    por(int o = 0; o <= ORDEM_MAX; o++) {
+        listas[o] = 0;
+    }
+    por(longo i = 0; i < total_paginas; i++) {
+        ordem_livre[i] = (byte)SEM_BLOCO;
+        ordem_usada[i] = (byte)SEM_BLOCO;
+        refs[i] = 0;
+    }
+    por(longo i = reservadas; i < total_paginas; i++) {
+        juntar(i, 0);
+    }
+}
+
+// bloco zerado de 2^ordem páginas, ou 0
+longo paginas_alocar(int ordem) {
+    se(ordem < 0 || ordem > ORDEM_MAX) {
+        retorne 0;
+    }
+    longo estado = cpu_int_travar();
+    int o = ordem;
+    enquanto(o <= ORDEM_MAX && listas[o] == 0) {
+        o++;
+    }
+    se(o > ORDEM_MAX) {
+        cpu_int_destravar(estado);
+        retorne 0;
+    }
+    longo i = (listas[o] - base_paginas) >> 12;
+    retirar(i, o);
+    enquanto(o > ordem) {
+        o--;
+        inserir(i + (1L << o), o);
+    }
+    ordem_usada[i] = (byte)ordem;
+    refs[i] = 1;
+    cpu_int_destravar(estado);
+    longo* p = (longo*)ender_de(i);
+    longo n = 512L << ordem;
+    por(longo j = 0; j < n; j++) {
+        p[j] = 0;
+    }
+    retorne ender_de(i);
+}
+
+nulo paginas_referenciar(longo e) {
+    se(e < base_paginas || e >= ender_de(total_paginas) || (e & 4095) != 0) {
+        retorne;
+    }
+    longo i = (e - base_paginas) >> 12;
+    longo estado = cpu_int_travar();
+    se(refs[i] > 0) {
+        refs[i] = refs[i] + 1;
+    }
+    cpu_int_destravar(estado);
+}
+
+nulo paginas_liberar(longo e) {
+    se(e < base_paginas || e >= ender_de(total_paginas) || (e & 4095) != 0) {
+        retorne;
+    }
+    longo i = (e - base_paginas) >> 12;
+    longo estado = cpu_int_travar();
+    se(refs[i] > 0) {
+        refs[i] = refs[i] - 1;
+        se(refs[i] == 0) {
+            int ordem = ordem_usada[i];
+            ordem_usada[i] = (byte)SEM_BLOCO;
+            juntar(i, ordem);
+        }
+    }
+    cpu_int_destravar(estado);
+}

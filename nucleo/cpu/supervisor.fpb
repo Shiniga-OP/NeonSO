@@ -1,0 +1,11 @@
+// nucleo/cpu/supervisor.fpb
+// parte da CPU que só o kernel usa. Contrato:
+// cpu_config_base(vetores de exceção e MMU), cpu_config_interrupcoes, cpu_pilha_voltar
+// mmu_espaco_criar, mmu_espaco_mapear_usuario, mmu_espaco_destruir, mmu_espaco_usar, mmu_usar_nucleo
+// o kernel define kernel_retomar e voltar_ao_shell
+#incluir "../../plataforma.fpb"
+
+#se(CPU_ARM64)
+    #incluir "arm64/mmu_arm64.fpb"
+    #incluir "arm64/excecoes_arm64.fpb"
+#sefim

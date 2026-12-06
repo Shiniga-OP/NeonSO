@@ -1,0 +1,24 @@
+// biblis/sistema.fpb
+// chamadas de sistema e texto para programas de usuário(EL0)
+// segundos desde a inicialização
+longo tempo_segundos() {
+    longo[2] t;
+    #chamada_sistema 13, 1, t;
+    retorne t[0];
+}
+
+// copia o processo. O filho recebe 0, o pai recebe o PID do filho
+longo clonar() {
+    retorne #chamada_sistema 10, 17, 0, 0, 0;
+}
+
+// troca o programa deste processo. "argv" é um vetor de endereços de textos terminado em 0.
+// só volta se falhar: -2 = programa não existe
+longo executar(car* nome, longo* argv) {
+    retorne #chamada_sistema 18, nome, argv, 0;
+}
+
+// espera o filho terminar. O código de saída fica nos bits 8 a 15 de status[0]
+longo esperar(longo pid, int* status) {
+    retorne #chamada_sistema 19, pid, status, 0, 0;
+}

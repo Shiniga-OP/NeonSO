@@ -1,0 +1,14 @@
+// nucleo/cpu/cpu.fpb
+// contrato da CPU. Cada arquitetura entrega estas funções(e só ela conhece registradores e instruções):
+// cpu_int_travar, cpu_int_destravar, cpu_irq_ligar, cpu_parar
+// cpu_nivel, cpu_contador, cpu_frequencia
+// cpu_falha_classe, cpu_falha_endereco, cpu_sincronizar_codigo
+// cpu_sp_usuario, cpu_def_sp_usuario, cpu_entrar_usuario
+// quadro de uma exceção: cpu_reg, cpu_def_reg, cpu_arg, cpu_def_ret, cpu_num_chamada,
+// cpu_pc, cpu_def_pc, cpu_estado, cpu_def_estado, cpu_repetir_chamada
+// constantes: CPU_NREGS, CPU_REG_RET, CPU_ESTADO_USUARIO
+#incluir "../../plataforma.fpb"
+
+#se(CPU_ARM64)
+    #incluir "arm64/cpu_arm64.fpb"
+#sefim

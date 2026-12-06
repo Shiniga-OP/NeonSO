@@ -1,0 +1,13 @@
+// programas/argumentos.fpb
+// mostra os argumentos recebidos
+#incluir "~impressao.fpb"
+#incluir "../biblis/sistema.fpb"
+#incluir "../biblis/args.fpb"
+
+nulo inicio() {
+    int n = arg_contar();
+    escreverf("argumentos: %i\n", n);
+    por(int i = 0; i < n; i++) {
+        escreverf("  [%i] %t\n", i, arg_obter(i));
+    }
+}

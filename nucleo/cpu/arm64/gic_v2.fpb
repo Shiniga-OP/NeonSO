@@ -1,9 +1,9 @@
-// nucleo/gic.fpb
+// nucleo/cpu/arm64/gic_v2.fpb
 // GICv2 da máquina virt
-#incluir "temporizador.fpb"
+#incluir "../../../plataforma.fpb"
+#incluir "../../processos/processos.fpb"
+#incluir "temporizador_arm64.fpb"
 
-estatico final longo GICD_BASE = 0x08000000L;
-estatico final longo GICC_BASE = 0x08010000L;
 // posições em int: byte / 4
 estatico final int GICD_CTLR = 0;
 estatico final int GICD_ATIVAR = 64;
@@ -28,12 +28,6 @@ nulo gic_config() {
     escrever_tex("[GIC]: configurado\n");
 }
 
-// limpa o bit I do DAIF
-nulo irq_ligar() {
-    longo daif = #ler_reg<DAIF>;
-    #escrever_reg<DAIF, daif - (daif & 0x80L)>;
-}
-
 @excecao
 nulo caso_irq() {
     int* c = (int*)GICC_BASE;
@@ -51,4 +45,10 @@ nulo caso_irq() {
         escrever_tex("\n");
     }
     c[GICC_FIM] = valor;
+    // o tempo do processo acabou: troca, se a interrupção veio do EL0
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    longo* quadro = (longo*)q;
+    se(id == TEMPORIZADOR_ID && usuario_ativo == 1 && (quadro[33] & 15) == 0) {
+        processos_preemptar(quadro);
+    }
 }

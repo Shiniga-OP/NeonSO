@@ -1,0 +1,8 @@
+// nucleo/cpu/partida.fpb
+// primeiro código do binário(inicio), pilha inicial e salto para o kernel.
+// quem inclui define PILHA_TAM antes e declara a função principal
+#incluir "../../plataforma.fpb"
+
+#se(CPU_ARM64)
+    #incluir "arm64/partida_arm64.fpb"
+#sefim

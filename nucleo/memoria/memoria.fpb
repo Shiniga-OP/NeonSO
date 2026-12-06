@@ -1,0 +1,131 @@
+// nucleo/memoria/memoria.fpb
+// até 1024 bytes: páginas divididas em objetos de mesmo tamanho. Acima disso: páginas inteiras
+#incluir "../../plataforma.fpb"
+#incluir "paginas.fpb"
+#incluir "../cpu/cpu.fpb"
+
+// cabeçalho da página dividida: classe, 2 longos de objetos ocupados
+estatico final longo CABECALHO = 32;
+
+#espaco Objeto {
+    Objeto* prox;
+}
+
+estatico longo[6] objetos_livres;
+
+nulo memoria_iniciar() {
+    // globais com novo rodam antes do inicio
+    se(base_paginas == 0) {
+        paginas_iniciar(PAGINAS_INICIO, PAGINAS_FIM);
+    }
+}
+
+longo tam_classe(int c) {
+    retorne 32L << c;
+}
+
+nulo marcar(longo obj, int ocupado) {
+    longo* h = (longo*)(obj & -4096L);
+    longo i = ((obj & 4095) - CABECALHO) / tam_classe((int)h[0]);
+    longo masc = 1L << (i & 63);
+    se(ocupado == 1) {
+        h[1 + (i >> 6)] |= masc;
+    } senao {
+        h[1 + (i >> 6)] &= ~masc;
+    }
+}
+
+nulo guardar(longo obj, int c) {
+    Objeto* o = (Objeto*)obj;
+    o.prox = (Objeto*)objetos_livres[c];
+    objetos_livres[c] = obj;
+}
+
+int reabastecer(int c) {
+    longo pagina = paginas_alocar(0);
+    se(pagina == 0) {
+        retorne 0;
+    }
+    longo* h = (longo*)pagina;
+    h[0] = c;
+    longo passo = tam_classe(c);
+    por(longo e = pagina + CABECALHO; e + passo <= pagina + 4096; e += passo) {
+        guardar(e, c);
+    }
+    retorne 1;
+}
+
+nulo* malocar(longo tam) {
+    memoria_iniciar();
+    se(tam < 0) {
+        retorne (nulo*)0;
+    }
+    se(tam > 1024) {
+        int ordem = 0;
+        enquanto(ordem <= ORDEM_MAX && (4096L << ordem) < tam) {
+            ordem++;
+        }
+        longo bloco = paginas_alocar(ordem);
+        se(bloco == 0) {
+            escrever_tex("[memória]: sem memória\n");
+        }
+        retorne (nulo*)bloco;
+    }
+    int c = 0;
+    enquanto(tam_classe(c) < tam) {
+        c++;
+    }
+    longo estado = cpu_int_travar();
+    se(objetos_livres[c] == 0 && reabastecer(c) == 0) {
+        cpu_int_destravar(estado);
+        escrever_tex("[memória]: sem memória\n");
+        retorne (nulo*)0;
+    }
+    longo obj = objetos_livres[c];
+    Objeto* o = (Objeto*)obj;
+    objetos_livres[c] = (longo)o.prox;
+    marcar(obj, 1);
+    cpu_int_destravar(estado);
+    retorne (nulo*)obj;
+}
+
+nulo mliberar(nulo* p) {
+    longo e = (longo)p;
+    se(base_paginas == 0 || e < base_paginas || e >= ender_de(total_paginas)) {
+        retorne;
+    }
+    // só blocos de páginas inteiras são alinhados em 4 KB
+    se((e & 4095) == 0) {
+        paginas_liberar(e);
+        retorne;
+    }
+    longo* h = (longo*)(e & -4096L);
+    int c = (int)h[0];
+    longo i = ((e & 4095) - CABECALHO) / tam_classe(c);
+    longo estado = cpu_int_travar();
+    // liberação dupla é ignorada
+    se((h[1 + (i >> 6)] & (1L << (i & 63))) != 0) {
+        marcar(e, 0);
+        guardar(e, c);
+    }
+    cpu_int_destravar(estado);
+}
+
+// total de bytes livres
+longo memoria_livre() {
+    memoria_iniciar();
+    longo estado = cpu_int_travar();
+    longo total = 0;
+    por(int ordem = 0; ordem <= ORDEM_MAX; ordem++) {
+        por(Bloco* b = (Bloco*)listas[ordem]; b != nulo; b = b.prox) {
+            total += 4096L << ordem;
+        }
+    }
+    por(int c = 0; c < 6; c++) {
+        por(Objeto* o = (Objeto*)objetos_livres[c]; o != nulo; o = o.prox) {
+            total += tam_classe(c);
+        }
+    }
+    cpu_int_destravar(estado);
+    retorne total;
+}

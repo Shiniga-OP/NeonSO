@@ -1,0 +1,40 @@
+// nucleo/cpu/arm64/partida_arm64.fpb
+// primeiro código do binário, pilha inicial e troca de nível do bootloader.
+// quem inclui define PILHA_TAM antes e declara a função principal
+#incluir "../../../plataforma.fpb"
+#incluir "../../../drivers/terminal.fpb"
+
+@alinhado(16)
+estatico byte[PILHA_TAM] pilha;
+
+// primeiro código do binário: sem pilha, então @nua e só registradores
+@nua
+nulo inicio() {
+    #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
+    principal();
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
+}
+
+// executa o kernel em "entrada", no nível dele. Em EL2 desce pra EL1 com eret, em EL1 salta direto
+nulo cpu_saltar_kernel(longo entrada, longo pilha_kernel) {
+    longo el = #ler_reg<EL_ATUAL>;
+    el = el >> 2;
+    se(el == 1) {
+        escrever_tex("[bootloader]: já é EL1\n");
+        nulo* kernel = @(entrada);
+        kernel();
+        retorne;
+    }
+    escrever_tex("[bootloader]: é EL2, mudando pra EL1\n");
+    #escrever_reg<SP_EL1, pilha_kernel>;
+    #escrever_reg<HCR_EL2, 0x80000000L>;
+    // libera o temporizador e o contador físicos pro EL1
+    #escrever_reg<CNTHCTL_EL2, 3L>;
+    // contador virtual igual ao físico
+    #escrever_reg<CNTVOFF_EL2, 0L>;
+    #escrever_reg<SPSR_EL2, 453>;
+    #escrever_reg<ELR_EL2, entrada>;
+    #instrucao<SAIR_EXCECAO>;
+}

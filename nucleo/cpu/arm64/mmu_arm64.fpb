@@ -1,0 +1,107 @@
+// nucleo/cpu/arm64/mmu_arm64.fpb
+// MMU do ARM64: tabelas de 4 KB, blocos de 2 MB
+#incluir "../../../plataforma.fpb"
+#incluir "../../../drivers/terminal.fpb"
+#incluir "../../memoria/paginas.fpb"
+
+// atributos(MAIR_EL1): 0 = dispositivo, 1 = Normal sem cache, 2 = Normal com cache
+// bloco: tipo 1 | atributo << 2 | AF << 10 | SH << 8
+@alinhado(4096)
+estatico longo[512] tabela_l1;
+@alinhado(4096)
+estatico longo[512] tabela_l2;
+
+nulo mmu_config() {
+    por(int i = 0; i < 512; i = i + 1) {
+        tabela_l1[i] = 0;
+    }
+    // 0 GB: dispositivos, um bloco de 1 GB com atributo 0
+    tabela_l1[0] = 0x401L;
+    // 1 GB: RAM, aponta para a tabela L2 com blocos de 2 MB
+    tabela_l1[1] = (longo)tabela_l2 | 3L;
+    // do quadro de vídeo até o fim da região de DMA: sem cache(atributo 1)
+    // o resto da RAM: com cache(atributo 2)
+    longo ini_sem_cache = (QUADRO - RAM_INICIO) >> 21;
+    longo fim_sem_cache = (DMA_BASE + DMA_TAM - RAM_INICIO) >> 21;
+    longo ini_usuario = (USUARIO_INICIO - RAM_INICIO) >> 21;
+    por(int i = 0; i < 512; i = i + 1) {
+        longo ender = RAM_INICIO + ((longo)i << 21);
+        se(i >= ini_sem_cache && i < fim_sem_cache) {
+            tabela_l2[i] = ender | 0x705L;
+        } senao se(i == ini_usuario) {
+            // acessível ao EL0: só este bloco
+            tabela_l2[i] = ender | 0x749L;
+        } senao {
+            tabela_l2[i] = ender | 0x709L;
+        }
+    }
+    #escrever_reg<MAIR_EL1, 0xFF4400L>;
+    // T0SZ=25(39 bits), tabelas com cache(IRGN0, ORGN0, SH0), granularidade 4 KB, TTBR1 desligado, PA de 40 bits
+    #escrever_reg<TCR_EL1, 0x200803519L>;
+    #escrever_reg<TTBR0_EL1, (longo)tabela_l1>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+    #instrucao<LIMPAR_TLB>;
+    #instrucao<LIMPAR_ICACHE>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+    // liga a MMU(bit 0), a cache de dados(bit 2) e a de instruções(bit 12), com alinhamento desligado(bit 1)
+    longo sctlr = #ler_reg<SCTLR_EL1>;
+    sctlr = (sctlr - (sctlr & 0x2L)) | 0x1005L;
+    #escrever_reg<SCTLR_EL1, sctlr>;
+    #instrucao<BARREIRA_INST>;
+    escrever_tex("[MMU]: ligada (identidade, RAM com cache, DMA sem cache)\n");
+}
+
+nulo mmu_trocar_tabela(longo tabela) {
+    #instrucao<BARREIRA_DADOS>;
+    #escrever_reg<TTBR0_EL1, tabela>;
+    #instrucao<BARREIRA_INST>;
+    #instrucao<LIMPAR_TLB>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+}
+
+// cria um espaço de endereços: o núcleo aparece igual em todos, só para o modo privilegiado. 0 = sem memória
+longo mmu_espaco_criar() {
+    longo l1 = paginas_alocar(0);
+    longo l2 = paginas_alocar(0);
+    se(l1 == 0 || l2 == 0) {
+        paginas_liberar(l1);
+        paginas_liberar(l2);
+        retorne 0;
+    }
+    longo* t1 = (longo*)l1;
+    longo* t2 = (longo*)l2;
+    por(int j = 0; j < 512; j++) {
+        t2[j] = tabela_l2[j];
+    }
+    t1[0] = tabela_l1[0];
+    t1[1] = l2 | 3L;
+    retorne l1;
+}
+
+// aponta o bloco do usuário do espaço para a memória do processo
+nulo mmu_espaco_mapear_usuario(longo espaco, longo bloco) {
+    longo* t1 = (longo*)espaco;
+    longo* t2 = (longo*)(t1[1] & 0xFFFFFFFFF000L);
+    t2[(USUARIO_INICIO - RAM_INICIO) >> 21] = bloco | 0x749L;
+}
+
+nulo mmu_espaco_destruir(longo espaco) {
+    se(espaco == 0) {
+        retorne;
+    }
+    longo* t1 = (longo*)espaco;
+    paginas_liberar(t1[1] & 0xFFFFFFFFF000L);
+    paginas_liberar(espaco);
+}
+
+nulo mmu_espaco_usar(longo espaco) {
+    mmu_trocar_tabela(espaco);
+}
+
+// volta para as tabelas só do núcleo
+nulo mmu_usar_nucleo() {
+    mmu_trocar_tabela((longo)tabela_l1);
+}

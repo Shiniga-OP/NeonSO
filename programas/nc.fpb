@@ -1,0 +1,153 @@
+// programas/nc.fpb
+// Neon Comando em EL0: lê uma linha, separa em palavras e executa um comando interno ou um programa do disco
+#incluir "~impressao.fpb"
+#incluir "../biblis/sistema.fpb"
+
+estatico final int LINHA_MAX = 128;
+estatico final int PALAVRAS_MAX = 16;
+
+estatico car[128] linha;
+// endereços das palavras da linha, terminado em 0
+estatico longo[17] palavras;
+estatico int[1] estado_filho;
+
+// recua o cursor e apaga o último caractere
+nulo apagar_car() {
+    car[3] a;
+    a[0] = (car)8;
+    a[1] = ' ';
+    a[2] = (car)8;
+    #chamada_sistema 1, 1, a, 3;
+}
+
+// lê uma linha editável em "linha". Devolve o tamanho, ou -1 se a entrada acabou
+int ler_linha() {
+    int n = 0;
+    enquanto(1 == 1) {
+        int c = ler_car();
+        se(c < 0) {
+            retorne -1;
+        }
+        se(c == 13 || c == 10) {
+            escrever("\n");
+            linha[n] = 0;
+            retorne n;
+        } senao se(c == 127 || c == 8) {
+            se(n > 0) {
+                n--;
+                // letra acentuada tem 2 bytes: volta até o primeiro
+                int b = linha[n] & 192;
+                enquanto(b == 128 && n > 0) {
+                    n--;
+                    b = linha[n] & 192;
+                }
+                apagar_car();
+            }
+        } senao se(c >= 32 && n < LINHA_MAX - 1) {
+            linha[n] = (car)c;
+            n++;
+            escreverf("%c", c);
+        }
+    }
+    retorne n;
+}
+
+// troca os espaços da linha por 0 e guarda o endereço de cada palavra. Devolve a quantidade, ou -1 se passou do limite
+int separar_palavras() {
+    int n = 0;
+    int i = 0;
+    enquanto(linha[i] != 0) {
+        enquanto(linha[i] == ' ') {
+            linha[i] = 0;
+            i++;
+        }
+        se(linha[i] != 0) {
+            se(n == PALAVRAS_MAX) {
+                retorne -1;
+            }
+            palavras[n] = (longo)linha + i;
+            n++;
+            enquanto(linha[i] != 0 && linha[i] != ' ') {
+                i++;
+            }
+        }
+    }
+    palavras[n] = 0;
+    retorne n;
+}
+
+// copia o shell, troca a cópia pelo programa e espera ele terminar
+nulo rodar_programa() {
+    longo pid = clonar();
+    se(pid < 0) {
+        escrever("[NC]: sem memória para criar o processo\n");
+        retorne;
+    }
+    se(pid == 0) {
+        car* nome = (car*)palavras[0];
+        longo erro = executar(nome, palavras);
+        se(erro == -2) {
+            escreverf("[NC]: programa não encontrado: %t\n", nome);
+        } senao {
+            escreverf("[NC]: não foi possível executar, erro %l\n", erro);
+        }
+        sair(127);
+    }
+    esperar(pid, estado_filho);
+    longo codigo = (estado_filho[0] >> 8) & 255;
+    se(codigo != 0) {
+        escreverf("[NC]: programa terminou com código %l\n", codigo);
+    }
+}
+
+nulo executar_comando(int n) {
+    car* cmd = (car*)palavras[0];
+    se(texcomp(cmd, "ajuda") == 1) {
+        escrever("ajuda: lista os comandos\n");
+        escrever("versao: versão do sistema\n");
+        escrever("eco <texto>: repete o texto\n");
+        escrever("tempo: segundos desde a inicialização\n");
+        escrever("sair: encerra o NC\n");
+        escrever("<programa> [argumentos]: executa o programa do disco\n");
+        retorne;
+    }
+    se(texcomp(cmd, "versao") == 1) {
+        escrever("Neon Comando 0.0.1\n");
+        retorne;
+    }
+    se(texcomp(cmd, "eco") == 1) {
+        por(int i = 1; i < n; i++) {
+            se(i > 1) {
+                escrever(" ");
+            }
+            escrever((car*)palavras[i]);
+        }
+        escrever("\n");
+        retorne;
+    }
+    se(texcomp(cmd, "tempo") == 1) {
+        escreverf("%l s\n", tempo_segundos());
+        retorne;
+    }
+    se(texcomp(cmd, "sair") == 1) {
+        sair(0);
+        retorne;
+    }
+    rodar_programa();
+}
+
+nulo inicio() {
+    enquanto(1 == 1) {
+        escrever("~ $ ");
+        int tam = ler_linha();
+        se(tam < 0) {
+            sair(0);
+        }
+        int n = separar_palavras();
+        se(n < 0) {
+            escrever("[NC]: palavras demais\n");
+        } senao se(n > 0) {
+            executar_comando(n);
+        }
+    }
+}

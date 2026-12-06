@@ -1,0 +1,56 @@
+// drivers/virtio/virtio.fpb
+// parte comum do virtio-mmio: usada por disco, vídeo e teclado
+#incluir "../../plataforma.fpb"
+
+// posição em int: byte / 4
+estatico final int VIO_MAGICO = 0;
+estatico final int VIO_AMBIENTE_ID = 2;
+estatico final int VIO_DRIVER_RECURSOS = 8;
+estatico final int VIO_FILA_SEL = 12;
+estatico final int VIO_FILA_NUM = 14;
+estatico final int VIO_FILA_PRONTA = 17;
+estatico final int VIO_FILA_NOTIFICAR = 20;
+estatico final int VIO_INT_ACK = 25;
+estatico final int VIO_STATUS = 28;
+estatico final int VIO_DESC_BAIXA = 32;
+estatico final int VIO_DESC_ALTA = 33;
+estatico final int VIO_DRIVER_BAIXA = 36;
+estatico final int VIO_DRIVER_ALTA = 37;
+estatico final int VIO_AMBIENTE_BAIXA = 40;
+estatico final int VIO_AMBIENTE_ALTA = 41;
+
+nulo virtio_def_endereco(int* r, int baixa, int alta, longo endereco) {
+    r[baixa] = (int)endereco;
+    r[alta] = (int)(endereco >> 32);
+}
+
+// base do primeiro dispositivo com esse id(2 = disco, 16 = vídeo, 18 = entrada). 0 = não achou
+longo virtio_encontrar(int id) {
+    por(int i = 0; i < VIRTIO_SLOTS; i = i + 1) {
+        longo base = VIRTIO_BASE + ((longo)i * VIRTIO_PASSO);
+        int* r = (int*)base;
+        se(r[VIO_MAGICO] == 0x74726976) {
+            se(r[VIO_AMBIENTE_ID] == id) {
+                retorne base;
+            }
+        }
+    }
+    retorne 0;
+}
+
+// negocia sem recursos e liga a fila 0 com 8 entradas
+nulo virtio_iniciar(longo base, longo desc, longo disp, longo usado) {
+    int* r = (int*)base;
+    r[VIO_STATUS] = 0;
+    r[VIO_STATUS] = 1;
+    r[VIO_STATUS] = 3;
+    r[VIO_DRIVER_RECURSOS] = 0;
+    r[VIO_STATUS] = 11;
+    r[VIO_FILA_SEL] = 0;
+    r[VIO_FILA_NUM] = 8;
+    virtio_def_endereco(r, VIO_DESC_BAIXA, VIO_DESC_ALTA, desc);
+    virtio_def_endereco(r, VIO_DRIVER_BAIXA, VIO_DRIVER_ALTA, disp);
+    virtio_def_endereco(r, VIO_AMBIENTE_BAIXA, VIO_AMBIENTE_ALTA, usado);
+    r[VIO_FILA_PRONTA] = 1;
+    r[VIO_STATUS] = 15;
+}

@@ -1,13 +1,14 @@
-// nucleo/temporizador.fpb
+// nucleo/cpu/arm64/temporizador_arm64.fpb
 // temporizador virtual do ARM
+#incluir "../../../drivers/terminal.fpb"
 estatico final int TEMPORIZADOR_ID = 27;
 
 estatico longo temporizador_intervalo;
 estatico longo temporizador_batidas;
 
 nulo temporizador_config() {
-    // 1 batida por segundo
-    temporizador_intervalo = #ler_reg<CNTFRQ_EL0>;
+    // 100 batidas por segundo: é a fatia de tempo de cada processo
+    temporizador_intervalo = #ler_reg<CNTFRQ_EL0> / 100;
     temporizador_batidas = 0;
     #escrever_reg<CNTV_TVAL_EL0, temporizador_intervalo>;
     #escrever_reg<CNTV_CTL_EL0, 1L>;
@@ -19,10 +20,4 @@ nulo temporizador_tratar() {
     // rearmar também baixa o sinal da interrupção
     #escrever_reg<CNTV_TVAL_EL0, temporizador_intervalo>;
     temporizador_batidas++;
-    // mostra só as 3 primeiras pra não atrapalhar a digitação
-    se(temporizador_batidas <= 3) {
-        escrever_tex("\n[temporizador]: batida ");
-        escrever_decimal(temporizador_batidas);
-        escrever_tex("\n");
-    }
 }

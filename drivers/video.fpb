@@ -1,0 +1,63 @@
+// drivers/video.fpb
+// interface do vídeo. A implementação da placa vem de virtio/ (ou de outra pasta)
+#incluir "terminal.fpb"
+#incluir "../plataforma.fpb"
+
+estatico final int LARGURA = 1024;
+estatico final int ALTURA = 768;
+
+// qualquer vídeo cujo quadro fica em QUADRO, em pixels de 32 bits
+#classe Video {
+    // 0 = ok
+    int iniciar() {
+        retorne 1;
+    }
+
+    // mostra só o retângulo(x, y, l, a) do quadro. 0 = ok
+    int att_area(int x, int y, int l, int a) {
+        retorne 1;
+    }
+}
+
+// o vídeo em uso. Nulo até video_iniciar ou video_def
+estatico Video* video_principal;
+
+nulo video_def(Video* v) {
+    video_principal = v;
+}
+
+// o vídeo desta placa
+Video* video_criar() {
+    #se(VIRT)
+        retorne video_virtio_criar();
+    #senao
+        retorne nulo;
+    #sefim
+}
+
+int att_area(int x, int y, int l, int a) {
+    se(video_principal == nulo) {
+        retorne 1;
+    }
+    retorne video_principal.att_area(x, y, l, a);
+}
+
+// copia o quadro inteiro
+int att_tela() {
+    retorne att_area(0, 0, LARGURA, ALTURA);
+}
+
+int video_iniciar() {
+    se(video_principal == nulo) {
+        video_principal = video_criar();
+    }
+    se(video_principal == nulo) {
+        escrever_tex("[ERRO]: sem driver de vídeo para esta placa\n");
+        retorne 1;
+    }
+    retorne video_principal.iniciar();
+}
+
+#se(VIRT)
+    #incluir "virtio/video_virtio.fpb"
+#sefim

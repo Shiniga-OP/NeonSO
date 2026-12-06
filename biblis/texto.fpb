@@ -1,6 +1,6 @@
 // biblis/texto.fpb
 #incluir "fonte.fpb"
-#incluir "../drivers/virt/video.fpb"
+#incluir "graficos.fpb"
 
 estatico final int COLUNAS = 128;
 estatico final int LINHAS = 96;
@@ -11,6 +11,45 @@ estatico int con_fg;
 estatico int con_bg;
 // 1 quando o byte anterior foi 0xC3(início de uma letra acentuada em UTF-8)
 estatico int con_pend;
+// retângulo em pixels que mudou desde a última atualização da tela
+estatico int suj_ativo;
+estatico int suj_x0;
+estatico int suj_y0;
+estatico int suj_x1;
+estatico int suj_y1;
+
+// aumenta o retângulo sujo pra incluir a área(x0, y0) até(x1, y1)
+nulo con_marcar(int x0, int y0, int x1, int y1) {
+    se(suj_ativo == 0) {
+        suj_x0 = x0;
+        suj_y0 = y0;
+        suj_x1 = x1;
+        suj_y1 = y1;
+        suj_ativo = 1;
+        retorne;
+    }
+    se(x0 < suj_x0) {
+        suj_x0 = x0;
+    }
+    se(y0 < suj_y0) {
+        suj_y0 = y0;
+    }
+    se(x1 > suj_x1) {
+        suj_x1 = x1;
+    }
+    se(y1 > suj_y1) {
+        suj_y1 = y1;
+    }
+}
+
+// manda pra GPU só o que mudou
+nulo con_atualizar() {
+    se(suj_ativo == 0) {
+        retorne;
+    }
+    suj_ativo = 0;
+    att_area(suj_x0, suj_y0, suj_x1 - suj_x0, suj_y1 - suj_y0);
+}
 
 // segundo byte de um 0xC3 xx: devolve a letra sem acento, ou 0 se não houver
 int con_acento(int b) {
@@ -65,6 +104,7 @@ nulo con_glifo(int c, int col, int lin) {
     int base = (c - 32) * 8;
     int x0 = col * 8;
     int y0 = lin * 8;
+    con_marcar(x0, y0, x0 + 8, y0 + 8);
     por(int r = 0; r < 8; r = r + 1) {
         int bits = fonte[base + r];
         int pos = (y0 + r) * LARGURA + x0;
@@ -80,6 +120,7 @@ nulo con_glifo(int c, int col, int lin) {
 
 // sobe a tela 8 linhas de pixels e limpa a última
 nulo con_rolar() {
+    con_marcar(0, 0, LARGURA, ALTURA);
     longo* tela = (longo*)QUADRO;
     int deslocar = 8 * LARGURA / 2;
     int total = (ALTURA - 8) * LARGURA / 2;
@@ -152,6 +193,7 @@ nulo con_iniciar() {
     con_col = 0;
     con_lin = 0;
     con_pend = 0;
+    suj_ativo = 0;
     limpar_tela(0xFF000000L);
     att_tela();
 }
@@ -160,13 +202,14 @@ nulo con_limpar() {
     con_col = 0;
     con_lin = 0;
     con_pend = 0;
+    suj_ativo = 0;
     limpar_tela(0xFF000000L);
     att_tela();
 }
 
 nulo con_car(car c) {
     con_saida(c);
-    att_tela();
+    con_atualizar();
 }
 
 // escreve na UART e na tela, atualizando a tela uma vez só no fim
@@ -176,7 +219,7 @@ nulo con_tex(car* tex) {
         con_saida(tex[i]);
         i++;
     }
-    att_tela();
+    con_atualizar();
 }
 
 // desenha texto na coluna/linha indicadas, sem mexer no cursor global
@@ -197,5 +240,5 @@ nulo con_tex_em(car* tex, int col, int lin) {
     con_col = col_ant;
     con_lin = lin_ant;
     con_pend = pend_ant;
-    att_tela();
+    con_atualizar();
 }

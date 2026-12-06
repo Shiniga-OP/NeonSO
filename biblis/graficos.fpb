@@ -1,0 +1,26 @@
+// biblis/graficos.fpb
+#incluir "../drivers/video.fpb"
+
+nulo limpar_tela(longo cor) {
+    int* tela = (int*)QUADRO;
+    int c = (int)cor;
+    por(int i = 0; i < LARGURA * ALTURA; i++) {
+        tela[i] = c;
+    }
+}
+
+nulo escrever_pixel(int x, int y, longo cor) {
+    se(x < 0 || y < 0 || x >= LARGURA || y >= ALTURA) {
+        retorne;
+    }
+    int* tela = (int*)QUADRO;
+    tela[y * LARGURA + x] = (int)cor;
+}
+
+nulo retangulo(int x, int y, int l, int a, longo cor) {
+    por(int j = 0; j < a; j++) {
+        por(int i = 0; i < l; i++) {
+            escrever_pixel(x + i, y + j, cor);
+        }
+    }
+}
