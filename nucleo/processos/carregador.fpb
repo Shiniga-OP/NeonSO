@@ -32,7 +32,7 @@ longo carregar_no_bloco(car* nome, longo bloco) {
     }
     car* cab = (car*)setor_buf;
     longo setor = PROGRAMA_SETOR;
-    enquanto(disco.ler_setores(setor, 1, (longo)setor_buf) == 0) {
+    enquanto(disco.ler_setores(setor, 1L, (longo)setor_buf) == 0) {
         se(cab[0] == 0 || cab[257] != 'u') {
             retorne ERRO_NAO_EXISTE;
         }

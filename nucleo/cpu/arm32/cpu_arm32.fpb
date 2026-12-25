@@ -1,0 +1,138 @@
+// nucleo/cpu/arm32/cpu_arm32.fpb
+// ARM32: parte básica do contrato da CPU. Exceções, usuário e quadro vêm depois
+#incluir "../../../plataforma.fpb"
+
+// mascara as interrupções e devolve o estado anterior
+// 0x1C0 = A, I e F. O bit 9 fica de fora porque no CPSR ele troca a ordem dos bytes
+longo cpu_int_travar() {
+    longo estado = #ler_reg<DAIF>;
+    #escrever_reg<DAIF, 0x1C0L>;
+    retorne estado;
+}
+
+nulo cpu_int_destravar(longo estado) {
+    #escrever_reg<DAIF, estado>;
+}
+
+// limpa o bit I
+nulo cpu_irq_ligar() {
+    longo daif = #ler_reg<DAIF>;
+    #escrever_reg<DAIF, daif - (daif & 0x80L)>;
+}
+
+// pausa o processador para sempre
+nulo cpu_parar() {
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
+}
+
+longo cpu_nivel() {
+    longo el = #ler_reg<EL_ATUAL>;
+    retorne el >> 2;
+}
+
+longo cpu_contador() {
+    longo c = #ler_reg<CNTVCT_EL0>;
+    retorne c;
+}
+
+// batidas do contador por segundo
+longo cpu_frequencia() {
+    longo f = #ler_reg<CNTFRQ_EL0>;
+    retorne f;
+}
+
+// registradores guardados por processo(r0 a r12 e lr)
+estatico final int CPU_NREGS = 14;
+// registrador que leva o retorno de uma chamada de sistema(r0)
+estatico final int CPU_REG_RET = 0;
+// estado de um processo novo: modo usuário, interrupções ligadas
+estatico final longo CPU_ESTADO_USUARIO = 0x10;
+
+longo cpu_sp_usuario() {
+    longo sp = #ler_reg<SP_EL0>;
+    retorne sp;
+}
+
+nulo cpu_def_sp_usuario(longo sp) {
+    #escrever_reg<SP_EL0, sp>;
+}
+
+// entra no código de usuário. Não volta
+nulo cpu_entrar_usuario(longo sp, longo pc, longo estado) {
+    // uma interrupção no meio trocaria o retorno e o estado guardados
+    cpu_int_travar();
+    #escrever_reg<SP_EL0, sp>;
+    #escrever_reg<ELR_EL1, pc>;
+    #escrever_reg<SPSR_EL1, estado>;
+    #instrucao<SAIR_EXCECAO>;
+}
+
+// estado da última falha de dados(DFSR, bits 5:0)
+longo cpu_falha_classe() {
+    longo dfsr = #ler_reg<ESR_EL1>;
+    retorne dfsr & 0x3F;
+}
+
+// endereço que causou a última falha de dados
+longo cpu_falha_endereco() {
+    longo far = #ler_reg<FAR_EL1>;
+    retorne far;
+}
+
+// quadro de uma exceção, em palavras de 4 bytes: r0 a r12 nas posições 0 a 12, lr na 13,
+// retorno na 14 e SPSR na 15. O tipo longo* é o mesmo do ARM64 pro contrato não mudar
+longo cpu_reg(longo* q, int i) {
+    int* p = (int*)q;
+    retorne p[i];
+}
+
+nulo cpu_def_reg(longo* q, int i, longo v) {
+    int* p = (int*)q;
+    p[i] = (int)v;
+}
+
+// argumento i(0 a 5) da chamada de sistema: r0 a r5
+longo cpu_arg(longo* q, int i) {
+    retorne cpu_reg(q, i);
+}
+
+nulo cpu_def_ret(longo* q, longo v) {
+    cpu_def_reg(q, 0, v);
+}
+
+// número da chamada de sistema: r7
+longo cpu_num_chamada(longo* q) {
+    retorne cpu_reg(q, 7);
+}
+
+// para onde a exceção volta
+longo cpu_pc(longo* q) {
+    retorne cpu_reg(q, 14);
+}
+
+nulo cpu_def_pc(longo* q, longo v) {
+    cpu_def_reg(q, 14, v);
+}
+
+longo cpu_estado(longo* q) {
+    retorne cpu_reg(q, 15);
+}
+
+nulo cpu_def_estado(longo* q, longo v) {
+    cpu_def_reg(q, 15, v);
+}
+
+// a chamada de sistema volta a executar a própria instrução svc(4 bytes)
+nulo cpu_repetir_chamada(longo* q) {
+    cpu_def_pc(q, cpu_pc(q) - 4);
+}
+
+// depois de escrever código na memória: cache de instruções limpa
+nulo cpu_sincronizar_codigo() {
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<LIMPAR_ICACHE>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+}

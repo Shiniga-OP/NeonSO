@@ -1,0 +1,130 @@
+// nucleo/cpu/arm32/excecoes_arm32.fpb
+// vetores de exceção do ARMv7(8 entradas de uma instrução cada) e os tratadores
+// o kernel define kernel_preemptar
+#incluir "../cpu.fpb"
+#incluir "../../drivers/terminal.fpb"
+// GICv2 e temporizador genérico são os mesmos do ARM64
+#incluir "../arm64/gic_v2.fpb"
+#incluir "../arm64/temporizador_arm64.fpb"
+#incluir "mmu_arm32.fpb"
+#incluir "../../chamadas/chamadas.fpb"
+#incluir "../../chamadas/chamadas_usuario.fpb"
+#incluir "../../processos/processos.fpb"
+
+@alinhado(32)
+estatico int[8] vetores;
+
+// tela de erro grave. Trava o sistema
+nulo fatal(car* tipo, longo* quadro) {
+    escrever_tex("\n!! ERRO GRAVE NO SISTEMA !!\nTipo: ");
+    escrever_tex(tipo);
+    escrever_tex("\nInstrução: 0x");
+    escrever_hex(cpu_pc(quadro));
+    escrever_tex("\nEstado: 0x");
+    escrever_hex(cpu_estado(quadro));
+    escrever_tex("\nFalha de dados: 0x");
+    escrever_hex(cpu_falha_classe());
+    escrever_tex(", endereço 0x");
+    escrever_hex(cpu_falha_endereco());
+    escrever_tex("\nSistema travado\n");
+    cpu_parar();
+}
+
+// falha do programa derruba só ele. Do núcleo, trava
+nulo excecao_falha(car* tipo, longo* quadro) {
+    se(usuario_ativo == 1 && (cpu_estado(quadro) & 15) == 0) {
+        processos_falha(quadro);
+        retorne;
+    }
+    fatal(tipo, quadro);
+}
+
+@excecao
+nulo caso_chamada() {
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    longo* quadro = (longo*)q;
+    // modo 0 = veio do usuário
+    se((cpu_estado(quadro) & 15) == 0) {
+        processos_chamada(quadro);
+        retorne;
+    }
+    longo r = sis_despachar(cpu_num_chamada(quadro), cpu_arg(quadro, 0), cpu_arg(quadro, 1), cpu_arg(quadro, 2), cpu_arg(quadro, 3), cpu_arg(quadro, 4), cpu_arg(quadro, 5));
+    cpu_def_ret(quadro, r);
+}
+
+@excecao
+nulo caso_falha_dados() {
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    excecao_falha("Falha de dados", (longo*)q);
+}
+
+@excecao
+nulo caso_instrucao_indefinida() {
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    excecao_falha("Instrução indefinida", (longo*)q);
+}
+
+@excecao
+nulo caso_falha_busca() {
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    excecao_falha("Falha na busca de instrução", (longo*)q);
+}
+
+@excecao
+nulo caso_inesperado() {
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    fatal("Exceção inesperada", (longo*)q);
+}
+
+@excecao
+nulo caso_irq() {
+    int* c = (int*)GICC_BASE;
+    int valor = c[GICC_RECONHECER];
+    int id = valor & 0x3FF;
+    // 1023: interrupção falsa, não precisa avisar o fim
+    se(id == 1023) {
+        retorne;
+    }
+    se(id == TEMPORIZADOR_ID) {
+        temporizador_tratar();
+    } senao {
+        escrever_tex("[GIC]: interrupção sem tratador: ");
+        escrever_decimal(id);
+        escrever_tex("\n");
+    }
+    c[GICC_FIM] = valor;
+    // o tempo do processo acabou: troca, se a interrupção veio do usuário
+    longo q = #ler_reg<QUADRO_EXCECAO>;
+    longo* quadro = (longo*)q;
+    se(id == TEMPORIZADOR_ID && (cpu_estado(quadro) & 15) == 0) {
+        kernel_preemptar(quadro);
+    }
+}
+
+// escreve "b destino" na entrada. O pc está 8 bytes à frente
+nulo def_vetor(int pos, longo destino) {
+    longo origem = (longo)vetores + (longo)pos * 4;
+    longo dist = (destino - origem - 8) >> 2;
+    vetores[pos] = (int)(0xEA000000L | (dist & 0xFFFFFFL));
+}
+
+nulo excecoes_config() {
+    nulo* inesperado = @caso_inesperado;
+    nulo* indefinida = @caso_instrucao_indefinida;
+    nulo* chamada = @caso_chamada;
+    nulo* busca = @caso_falha_busca;
+    nulo* dados = @caso_falha_dados;
+    nulo* irq = @caso_irq;
+    def_vetor(0, (longo)inesperado);
+    def_vetor(1, (longo)indefinida);
+    def_vetor(2, (longo)chamada);
+    def_vetor(3, (longo)busca);
+    def_vetor(4, (longo)dados);
+    def_vetor(5, (longo)inesperado);
+    def_vetor(6, (longo)irq);
+    def_vetor(7, (longo)inesperado);
+    cpu_sincronizar_codigo();
+    #escrever_reg<VBAR_EL1, (longo)vetores>;
+    #instrucao<BARREIRA_INST>;
+    escrever_tex("[EXC]: vetores de exceção configurados\n");
+}

@@ -20,6 +20,10 @@ Meu bootloader + kernel feito em FPB.
 * Programas carregados pelo nome, de um arquivo `tar` no disco.
 * NC em EL0.
 
+# Arquiteturas suportadas:
+* ARM64.
+* ARM32.
+
 ## Drivers
 
 1. Terminal virt UART.

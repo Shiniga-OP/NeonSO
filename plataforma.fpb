@@ -18,7 +18,11 @@
 // máquina virt do QEMU. Trocar de placa é trocar este macro
 #macro VIRT 1 #macrofim
 // processador da placa
-#macro CPU_ARM64 1 #macrofim
+#se(__ARM32__)
+    #macro CPU_ARM32 1 #macrofim
+#senao
+    #macro CPU_ARM64 1 #macrofim
+#sefim
 
 #se(VIRT)
     // dispositivos

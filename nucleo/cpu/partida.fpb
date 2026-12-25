@@ -5,4 +5,6 @@
 
 #se(CPU_ARM64)
     #incluir "arm64/partida_arm64.fpb"
+#senaose(CPU_ARM32)
+    #incluir "arm32/partida_arm32.fpb"
 #sefim

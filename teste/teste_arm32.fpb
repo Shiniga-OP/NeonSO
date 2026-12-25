@@ -1,0 +1,130 @@
+// teste/teste_arm32.fpb
+// teste da parte básica do ARM32 no QEMU virt. Cada linha numerada confirma uma etapa
+#macro PILHA_TAM 16384 #macrofim
+#incluir "../nucleo/cpu/arm32/partida_arm32.fpb"
+#incluir "../nucleo/cpu/cpu.fpb"
+#incluir "../nucleo/cpu/arm32/excecoes_arm32.fpb"
+#incluir "../nucleo/cpu/arm32/mmu_arm32.fpb"
+
+estatico longo batidas_antes;
+
+// 4 é a chamada feita pelo núcleo. 1, 2 e 3 vêm do programa de usuário
+nulo tratar_chamada(longo* quadro) {
+    longo num = cpu_num_chamada(quadro);
+    se(num == 4) {
+        mostrar("12 svc, numero: ", num);
+        cpu_def_ret(quadro, cpu_arg(quadro, 0) + cpu_arg(quadro, 1));
+    } senao se(num == 1) {
+        mostrar("23 veio do modo usuario, esperado 0: ", cpu_estado(quadro) & 15);
+        mostrar("24 lr salvo, esperado 55: ", cpu_reg(quadro, 13));
+        cpu_def_reg(quadro, 13, 0x66);
+        cpu_def_ret(quadro, cpu_arg(quadro, 0) + cpu_arg(quadro, 1));
+    } senao se(num == 2) {
+        mostrar("25 retorno no usuario, esperado c: ", cpu_arg(quadro, 0));
+        mostrar("26 lr devolvido, esperado 66: ", cpu_arg(quadro, 1));
+        mostrar("27 sp do usuario, esperado 46100000: ", cpu_arg(quadro, 2));
+        batidas_antes = temporizador_batidas;
+    } senao {
+        mostrar("28 lr depois das interrupcoes, esperado 66: ", cpu_arg(quadro, 1));
+        mostrar("29 batidas no modo usuario, esperado mais que 0: ", temporizador_batidas - batidas_antes);
+        escrever_tex("30 fim\n");
+        cpu_parar();
+    }
+}
+
+// mostra o endereço e pula a instrução que falhou
+nulo tratar_falha_dados(longo* quadro) {
+    mostrar("15 falha de dados, esperado f0000000: ", cpu_falha_endereco());
+    cpu_def_pc(quadro, cpu_pc(quadro) + 4);
+}
+
+nulo mostrar(car* nome, longo valor) {
+    escrever_tex(nome);
+    escrever_hex(valor);
+    escrever_tex("\n");
+}
+
+nulo principal() {
+    uart_config();
+    escrever_tex("1 uart ok\n");
+    mostrar("2 hex, esperado 123456789ABCDEF0: ", 0x123456789ABCDEF0L);
+    escrever_tex("3 decimal, esperado 1234567890123: ");
+    escrever_decimal(1234567890123L);
+    escrever_tex("\n");
+    mostrar("4 nivel: ", cpu_nivel());
+    mostrar("5 frequencia: ", cpu_frequencia());
+    mostrar("6 contador: ", cpu_contador());
+    mostrar("7 contador depois: ", cpu_contador());
+    longo estado = cpu_int_travar();
+    mostrar("8 travou, estado anterior: ", estado);
+    cpu_int_destravar(estado);
+    escrever_tex("9 destravou\n");
+    cpu_irq_ligar();
+    escrever_tex("10 irq ligada\n");
+    cpu_sincronizar_codigo();
+    escrever_tex("11 cache ok\n");
+    cpu_int_travar();
+    excecoes_config();
+    mmu_config();
+    longo resposta = #chamada_sistema 1, 5, 7;
+    mostrar("13 svc voltou, esperado 000000000000000c: ", resposta);
+    escrever_tex("14 lendo endereco sem memoria\n");
+    int* ruim = (int*)0xF0000000L;
+    int lido = ruim[0];
+    mostrar("16 voltou da falha: ", lido);
+    gic_config();
+    temporizador_config();
+    cpu_irq_ligar();
+    // soma enquanto as interrupções chegam: se um registrador se perder, a conta não fecha
+    longo i = 0;
+    longo soma = 0;
+    enquanto(temporizador_batidas < 100) {
+        soma = soma + i;
+        i = i + 1;
+    }
+    cpu_int_travar();
+    mostrar("17 batidas: ", temporizador_batidas);
+    se(soma == i * (i - 1) / 2) {
+        escrever_tex("18 soma certa\n");
+    } senao {
+        escrever_tex("18 ERRO na soma\n");
+    }
+    mostrar("19 alinhamento das tabelas, esperado 0: ", ((longo)tabela_l1 | (longo)tabela_l2) & 4095);
+    int* fisico = (int*)HEAP_INICIO;
+    int* usuario = (int*)USUARIO_INICIO;
+    fisico[0] = 0x11111111;
+    usuario[0] = 0x22222222;
+    longo espaco = mmu_espaco_criar();
+    se(espaco == 0) {
+        escrever_tex("20 ERRO: sem memoria\n");
+        cpu_parar();
+    }
+    mmu_espaco_mapear_usuario(espaco, HEAP_INICIO);
+    mmu_espaco_usar(espaco);
+    mostrar("20 no espaco novo, esperado 11111111: ", usuario[0]);
+    mmu_usar_nucleo();
+    mostrar("21 no nucleo, esperado 22222222: ", usuario[0]);
+    mmu_espaco_destruir(espaco);
+    // programa de usuário em código de máquina, no bloco liberado ao modo usuário
+    usuario[0] = (int)0xE3A0E055L; // mov lr, #0x55
+    usuario[1] = (int)0xE3A00005L; // mov r0, #5
+    usuario[2] = (int)0xE3A01007L; // mov r1, #7
+    usuario[3] = (int)0xE3A07001L; // mov r7, #1
+    usuario[4] = (int)0xEF000000L; // svc #0
+    usuario[5] = (int)0xE1A0100EL; // mov r1, lr
+    usuario[6] = (int)0xE1A0200DL; // mov r2, sp
+    usuario[7] = (int)0xE3A07002L; // mov r7, #2
+    usuario[8] = (int)0xEF000000L; // svc #0
+    usuario[9] = (int)0xE3A03402L; // mov r3, #0x2000000
+    usuario[10] = (int)0xE2533001L; // subs r3, r3, #1
+    usuario[11] = (int)0x1AFFFFFDL; // bne, volta pro subs
+    usuario[12] = (int)0xE1A0100EL; // mov r1, lr
+    usuario[13] = (int)0xE3A07003L; // mov r7, #3
+    usuario[14] = (int)0xEF000000L; // svc #0
+    usuario[15] = (int)0xEAFFFFFEL; // b no mesmo lugar
+    cpu_sincronizar_codigo();
+    escrever_tex("22 entrando no modo usuario\n");
+    cpu_entrar_usuario(0x46100000L, USUARIO_INICIO, CPU_ESTADO_USUARIO);
+    escrever_tex("ERRO: nao entrou no modo usuario\n");
+    cpu_parar();
+}

@@ -9,4 +9,8 @@
     #incluir "arm64/mmu_arm64.fpb"
     #incluir "arm64/excecoes_arm64.fpb"
     #incluir "arm64/config_arm64.fpb"
+#senaose(CPU_ARM32)
+    #incluir "arm32/mmu_arm32.fpb"
+    #incluir "arm32/excecoes_arm32.fpb"
+    #incluir "arm32/config_arm32.fpb"
 #sefim

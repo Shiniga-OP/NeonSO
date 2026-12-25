@@ -1,0 +1,35 @@
+// nucleo/cpu/arm32/partida_arm32.fpb
+// primeiro código do binário e pilha inicial.
+// quem inclui define PILHA_TAM antes e declara a função principal
+#incluir "../../../plataforma.fpb"
+#incluir "../../drivers/terminal.fpb"
+
+@alinhado(16)
+estatico byte[PILHA_TAM] pilha;
+
+// primeiro código do binário: sem pilha, então @nua e só registradores
+@nua
+nulo inicio() {
+    #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
+    principal();
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
+}
+
+// executa o kernel em "entrada". No virt já estamos no modo SVC, e o kernel define a própria pilha
+nulo cpu_saltar_kernel(longo entrada, longo pilha_kernel) {
+    escrever_tex("[bootloader]: saltando pro kernel\n");
+    nulo* kernel = @(entrada);
+    kernel();
+}
+
+// descarta a pilha atual(inclusive o quadro da exceção) e recomeça em kernel_retomar
+@nua
+nulo cpu_pilha_voltar() {
+    #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
+    kernel_retomar();
+    enquanto(1 == 1) {
+        #instrucao<ESPERAR_EVENTO>;
+    }
+}

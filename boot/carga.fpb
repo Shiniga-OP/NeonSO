@@ -17,7 +17,7 @@ int carregar_kernel() {
         retorne 1;
     }
     d.iniciar();
-    se(d.ler_setores(64, 1, (longo)ne_buf) != 0) {
+    se(d.ler_setores(64L, 1L, (longo)ne_buf) != 0) {
         escrever_tex("[ERRO]: falha ao ler o cabeçalho NE\n");
         retorne 1;
     }
@@ -48,7 +48,7 @@ int carregar_kernel() {
     escrever_tex(" bytes\n[disco]: entrada: 0x");
     escrever_hex(entrada);
     escrever_tex("\n");
-    se(d.ler_setores(64, setores, KERNEL_INICIO) != 0) {
+    se(d.ler_setores(64L, setores, KERNEL_INICIO) != 0) {
         escrever_tex("[ERRO]: falha ao ler o kernel\n");
         retorne 1;
     }

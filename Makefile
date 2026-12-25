@@ -1,6 +1,8 @@
 # bootloader, kernel e programas em FPB(fpbc)
 FPBC=fpbc
 OBJCOPY=objcopy
+# arm64-virt, ou arm32-virt quando chamado por "make qemu32"
+ALVO=arm64-virt
 # -O0 ou -O1
 OTIMIZACAO=-O1
 TELA=gtk
@@ -21,13 +23,14 @@ KERNEL_FONTES= \
 
 # o fpbc monta e linka sozinho: "inicio" vai no primeiro endereço(-base)
 bootloader.elf: $(BOOTLOADER_FONTES)
-	$(FPBC) boot/boot.fpb --alvo arm64-virt -base $(BASE_BOOTLOADER) $(OTIMIZACAO) -s $@
+	$(FPBC) boot/boot.fpb --alvo $(ALVO) -base $(BASE_BOOTLOADER) $(OTIMIZACAO) -s $@
 
 bootloader.bin: bootloader.elf
 	$(OBJCOPY) -O binary $< $@
 
 kernel.elf: $(KERNEL_FONTES)
-	$(FPBC) nucleo/kernel.fpb --alvo arm64-virt -base $(BASE_KERNEL) $(OTIMIZACAO) -s $@
+	$(FPBC) nucleo/kernel.fpb --alvo $(ALVO) -base $(BASE_KERNEL) $(OTIMIZACAO) -s $@
+	@echo "entrada do kernel(tem que ser $(BASE_KERNEL)):" `od -A n -t x4 -j 24 -N 4 $@`
 
 kernel.corpo: kernel.elf
 	$(OBJCOPY) -O binary $< $@
@@ -48,7 +51,8 @@ kernel.bin: kernel.corpo
 	@od -t x1 kernel.bin | head -3
 
 $(PROGRAMAS:%=%.elf): %.elf: sistema/programas/%.fpb
-	$(FPBC) $< --alvo arm64-virt -base $(BASE_PROGRAMA) $(OTIMIZACAO) -s $@
+	$(FPBC) $< --alvo $(ALVO) -base $(BASE_PROGRAMA) $(OTIMIZACAO) -s $@
+	@echo "entrada de $@(tem que ser $(BASE_PROGRAMA)):" `od -A n -t x4 -j 24 -N 4 $@`
 
 $(PROGRAMAS:%=%.corpo): %.corpo: %.elf
 	$(OBJCOPY) -O binary $< $@
@@ -105,4 +109,18 @@ QEMU_COMUM= \
 qemu: disco.img
 	DISPLAY=:0 qemu-system-aarch64 $(QEMU_COMUM) -display $(TELA)
 
-.PHONY: limpar qemu
+# o mesmo sistema em ARM32. Rodar depois de "make limpar", senão sobram binários do ARM64
+qemu32: ALVO=arm32-virt
+qemu32: disco.img
+	DISPLAY=:0 qemu-system-arm -machine virt -cpu cortex-a15 -m 128M \
+		-kernel bootloader.elf \
+		-drive if=none,file=disco.img,format=raw,id=hd0 \
+		-device virtio-blk-device,drive=hd0 \
+		-device virtio-gpu-device \
+		-device virtio-keyboard-device \
+		-global virtio-mmio.force-legacy=false \
+		-serial stdio \
+		-d guest_errors -D debug32.log \
+		-display $(TELA)
+
+.PHONY: limpar qemu qemu32

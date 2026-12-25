@@ -11,4 +11,6 @@
 
 #se(CPU_ARM64)
     #incluir "arm64/cpu_arm64.fpb"
+#senaose(CPU_ARM32)
+    #incluir "arm32/cpu_arm32.fpb"
 #sefim
