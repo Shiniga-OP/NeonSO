@@ -60,7 +60,7 @@ $(PROGRAMAS:%=%.elf): %.elf: sistema/programas/%.fpb
 	@echo "entrada de $@(tem que ser $(BASE_PROGRAMA)):" `od -A n -t x4 -j 24 -N 4 $@`
 
 $(PROGRAMAS:%=%.corpo): %.corpo: %.elf
-	$(OBJCOPY) -O binary $< $@
+	$(OBJCOPY) -O binary $(ZERAR_BSS) $< $@
 
 # mesmo cabeçalho NE do kernel, com entrada BASE_PROGRAMA
 $(PROGRAMAS:%=%.bin): %.bin: %.corpo

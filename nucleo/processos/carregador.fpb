@@ -5,6 +5,8 @@
 #incluir "../drivers/disco.fpb"
 #incluir "../chamadas/chamadas_numeros.fpb"
 #incluir "../cpu/cpu.fpb"
+#incluir "../drivers/terminal.fpb"
+#incluir "../memoria/paginas.fpb"
 
 estatico Disco* disco;
 @alinhado(512)
@@ -21,12 +23,12 @@ longo ler_octal(car* campo, int tam) {
     retorne valor;
 }
 
-// procura o programa pelo nome no tar(ustar) que começa em PROGRAMA_SETOR e carrega no bloco. 0 = ok
-longo carregar_no_bloco(car* nome, longo bloco) {
+// setor onde começa o conteúdo do arquivo no tar(ustar) de PROGRAMA_SETOR. 0 = não existe
+longo tar_procurar(car* nome, longo* tamanho) {
     se(disco == nulo) {
         disco = disco_procurar();
         se(disco == nulo) {
-            retorne ERRO_NAO_EXISTE;
+            retorne 0;
         }
         disco.iniciar();
     }
@@ -34,25 +36,270 @@ longo carregar_no_bloco(car* nome, longo bloco) {
     longo setor = PROGRAMA_SETOR;
     enquanto(disco.ler_setores(setor, 1L, (longo)setor_buf) == 0) {
         se(cab[0] == 0 || cab[257] != 'u') {
-            retorne ERRO_NAO_EXISTE;
-        }
-        longo tamanho = ler_octal((car*)((longo)cab + 124), 11);
-        longo setores = (tamanho + 511) >> 9;
-        se(texcomp(cab, nome) == 1) {
-            se(tamanho < 32 || tamanho > AREA_INICIO) {
-                retorne ERRO_SEM_MEMORIA;
-            }
-            se(disco.ler_setores(setor + 1, setores, bloco) != 0) {
-                retorne ERRO_NAO_EXISTE;
-            }
-            int* h = (int*)bloco;
-            se(h[0] != 0x0100454E) {
-                retorne ERRO_ARG_INVALIDO;
-            }
-            cpu_sincronizar_codigo();
             retorne 0;
         }
-        setor = setor + 1 + setores;
+        longo tam = ler_octal((car*)((longo)cab + 124), 11);
+        se(texcomp(cab, nome) == 1) {
+            tamanho[0] = tam;
+            retorne setor + 1;
+        }
+        setor = setor + 1 + ((tam + 511) >> 9);
     }
-    retorne ERRO_NAO_EXISTE;
+    retorne 0;
+}
+
+// NE versão 2: o programa e as bibliotecas vão pro mesmo bloco, cada um numa página própria.
+// a primeira página do bloco guarda o cabeçalho que quem executa lê(tamanho usado e entrada)
+estatico final int NE2_MAX = 8;
+estatico int ne2_total;
+// cópia do arquivo, nome e posição no bloco de cada um
+estatico longo[8] ne2_arquivo;
+estatico longo[8] ne2_nome;
+estatico longo[8] ne2_pos;
+
+// começo das realocações. Os símbolos, as dependências e os nomes vêm em seguida
+longo ne2_relocacoes(int* h) {
+    retorne (longo)h + 64 + h[6] + h[8];
+}
+
+longo ne2_simbolos(int* h) {
+    retorne ne2_relocacoes(h) + h[12] * 16;
+}
+
+longo ne2_nomes(int* h) {
+    retorne ne2_simbolos(h) + h[13] * 8 + h[14] * 4;
+}
+
+// lê o arquivo para páginas temporárias e põe na lista
+longo ne2_abrir(car* nome) {
+    se(ne2_total >= NE2_MAX) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    longo tamanho = 0;
+    longo setor = tar_procurar(nome, @tamanho);
+    se(setor == 0) {
+        escrever_tex("[NE]: não achei ");
+        escrever_tex(nome);
+        escrever_tex("\n");
+        retorne ERRO_NAO_EXISTE;
+    }
+    se(tamanho < 64 || tamanho > AREA_INICIO) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    int ordem = 0;
+    enquanto(ordem < ORDEM_MAX && (4096L << ordem) < tamanho) {
+        ordem++;
+    }
+    longo arquivo = paginas_alocar(ordem);
+    se(arquivo == 0) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    ne2_arquivo[ne2_total] = arquivo;
+    ne2_nome[ne2_total] = (longo)nome;
+    ne2_total++;
+    se(disco.ler_setores(setor, (tamanho + 511) >> 9, arquivo) != 0) {
+        retorne ERRO_NAO_EXISTE;
+    }
+    int* h = (int*)arquivo;
+    longo soma = ne2_nomes(h) - arquivo + h[15];
+    se(h[0] != 0x0200454E || h[4] != 2 || soma != tamanho) {
+        retorne ERRO_ARG_INVALIDO;
+    }
+    retorne 0;
+}
+
+int ne2_aberto(car* nome) {
+    por(int i = 0; i < ne2_total; i++) {
+        se(texcomp((car*)ne2_nome[i], nome) == 1) {
+            retorne 1;
+        }
+    }
+    retorne 0;
+}
+
+// a lista cresce enquanto é percorrida: pega as dependências das dependências
+longo ne2_abrir_dependencias() {
+    por(int i = 0; i < ne2_total; i++) {
+        int* h = (int*)ne2_arquivo[i];
+        int* deps = (int*)(ne2_simbolos(h) + h[13] * 8);
+        por(int d = 0; d < h[14]; d++) {
+            car* nome = (car*)(ne2_nomes(h) + deps[d]);
+            se(ne2_aberto(nome) == 0) {
+                longo erro = ne2_abrir(nome);
+                se(erro != 0) {
+                    retorne erro;
+                }
+            }
+        }
+    }
+    retorne 0;
+}
+
+// copia código e dados de cada um pro bloco, com o resto zerado
+longo ne2_posicionar(longo bloco) {
+    longo pos = 4096;
+    por(int i = 0; i < ne2_total; i++) {
+        int* h = (int*)ne2_arquivo[i];
+        se(pos + h[9] > AREA_INICIO) {
+            retorne ERRO_SEM_MEMORIA;
+        }
+        se(h[6] > h[9] || h[7] + h[8] > h[9]) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        byte* destino = (byte*)(bloco + pos);
+        byte* origem = (byte*)(ne2_arquivo[i] + 64);
+        por(longo k = 0; k < h[9]; k++) {
+            destino[k] = 0;
+        }
+        por(longo k = 0; k < h[6]; k++) {
+            destino[k] = origem[k];
+        }
+        por(longo k = 0; k < h[8]; k++) {
+            destino[h[7] + k] = origem[h[6] + k];
+        }
+        ne2_pos[i] = pos;
+        pos = (pos + h[9] + 4095) & -4096L;
+    }
+    // tamanho usado, no mesmo lugar do NE versão 1
+    int* cab = (int*)bloco;
+    cab[1] = (int)pos;
+    retorne 0;
+}
+
+// endereço, visto pelo programa, de um símbolo definido em qualquer um da lista. 0 = não existe
+longo ne2_endereco(car* nome) {
+    por(int i = 0; i < ne2_total; i++) {
+        int* h = (int*)ne2_arquivo[i];
+        int* s = (int*)ne2_simbolos(h);
+        por(int k = 0; k < h[13]; k++) {
+            se(s[k * 2 + 1] != 0 && texcomp((car*)(ne2_nomes(h) + s[k * 2]), nome) == 1) {
+                retorne USUARIO_INICIO + ne2_pos[i] + s[k * 2 + 1];
+            }
+        }
+    }
+    retorne 0;
+}
+
+longo ne2_relocar(longo bloco) {
+    por(int i = 0; i < ne2_total; i++) {
+        int* h = (int*)ne2_arquivo[i];
+        int* s = (int*)ne2_simbolos(h);
+        por(int r = 0; r < h[12]; r++) {
+            int* rel = (int*)(ne2_relocacoes(h) + r * 16);
+            int onde = rel[0];
+            int simbolo = rel[1];
+            longo* campo_valor = (longo*)((longo)rel + 8);
+            longo valor = campo_valor[0];
+            se(onde < 0 || onde + 8 > h[9] || simbolo < 0 || simbolo > h[13]) {
+                retorne ERRO_ARG_INVALIDO;
+            }
+            longo base = USUARIO_INICIO + ne2_pos[i];
+            se(simbolo != 0) {
+                car* nome = (car*)(ne2_nomes(h) + s[(simbolo - 1) * 2]);
+                base = ne2_endereco(nome);
+                se(base == 0) {
+                    escrever_tex("[NE]: símbolo indefinido ");
+                    escrever_tex(nome);
+                    escrever_tex("\n");
+                    retorne ERRO_ARG_INVALIDO;
+                }
+            }
+            longo* alvo = (longo*)(bloco + ne2_pos[i] + onde);
+            alvo[0] = base + valor;
+        }
+    }
+    retorne 0;
+}
+
+// trecho em EL0, na primeira página do bloco: chama as funções de partida e salta pra entrada.
+// x0, x1, x2 e x30 chegam na entrada como estavam
+longo ne2_partida(longo bloco, longo entrada) {
+    int* codigo = (int*)(bloco + 64);
+    codigo[0] = (int)0xA9BE07E0L; // stp x0, x1, [sp, #-32]!
+    codigo[1] = (int)0xA9017BE2L; // stp x2, x30, [sp, #16]
+    codigo[2] = (int)0x10000193L; // adr x19, tabela
+    codigo[3] = (int)0xF8408670L; // ldr x16, [x19], #8
+    codigo[4] = (int)0xB4000070L; // cbz x16, fim
+    codigo[5] = (int)0xD63F0200L; // blr x16
+    codigo[6] = (int)0x17FFFFFDL; // b para o ldr
+    codigo[7] = (int)0xA9417BE2L; // fim: ldp x2, x30, [sp, #16]
+    codigo[8] = (int)0xA8C207E0L; // ldp x0, x1, [sp], #32
+    codigo[9] = (int)0x58000070L; // ldr x16, da entrada
+    codigo[10] = (int)0xD61F0200L; // br x16
+    codigo[11] = (int)0xD503201FL; // nop
+    longo* dados = (longo*)(bloco + 64 + 48);
+    dados[0] = entrada;
+    int n = 1;
+    // de trás pra frente: as dependências partem antes de quem usa
+    por(int i = ne2_total - 1; i >= 0; i--) {
+        int* h = (int*)ne2_arquivo[i];
+        se(h[10] < 0 || h[11] < 0 || h[10] + h[11] * 8 > h[9]) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        longo* partidas = (longo*)(bloco + ne2_pos[i] + h[10]);
+        por(int k = 0; k < h[11]; k++) {
+            se(n >= 480) {
+                retorne ERRO_SEM_MEMORIA;
+            }
+            dados[n] = partidas[k];
+            n++;
+        }
+    }
+    dados[n] = 0;
+    retorne 0;
+}
+
+longo ne2_carregar(car* nome, longo bloco) {
+    ne2_total = 0;
+    longo erro = ne2_abrir(nome);
+    se(erro == 0) {
+        erro = ne2_abrir_dependencias();
+    }
+    se(erro == 0) {
+        erro = ne2_posicionar(bloco);
+    }
+    se(erro == 0) {
+        erro = ne2_relocar(bloco);
+    }
+    se(erro == 0) {
+        int* h = (int*)ne2_arquivo[0];
+        se(h[5] != 1) {
+            erro = ERRO_ARG_INVALIDO;
+        } senao {
+            // entrada absoluta, no mesmo lugar do NE versão 1
+            longo* entrada = (longo*)(bloco + 8);
+            longo* origem = (longo*)(ne2_arquivo[0] + 8);
+            entrada[0] = USUARIO_INICIO + 64;
+            erro = ne2_partida(bloco, USUARIO_INICIO + ne2_pos[0] + origem[0]);
+            cpu_sincronizar_codigo();
+        }
+    }
+    por(int i = 0; i < ne2_total; i++) {
+        paginas_liberar(ne2_arquivo[i]);
+    }
+    retorne erro;
+}
+
+// procura o programa pelo nome no disco e carrega no bloco. 0 = ok
+longo carregar_no_bloco(car* nome, longo bloco) {
+    longo tamanho = 0;
+    longo setor = tar_procurar(nome, @tamanho);
+    se(setor == 0) {
+        retorne ERRO_NAO_EXISTE;
+    }
+    se(tamanho < 32 || tamanho > AREA_INICIO) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    se(disco.ler_setores(setor, (tamanho + 511) >> 9, bloco) != 0) {
+        retorne ERRO_NAO_EXISTE;
+    }
+    int* h = (int*)bloco;
+    se(h[0] == 0x0200454E) {
+        retorne ne2_carregar(nome, bloco);
+    }
+    se(h[0] != 0x0100454E) {
+        retorne ERRO_ARG_INVALIDO;
+    }
+    cpu_sincronizar_codigo();
+    retorne 0;
 }
