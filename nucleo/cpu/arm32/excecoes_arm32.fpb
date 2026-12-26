@@ -78,7 +78,7 @@ nulo caso_inesperado() {
 
 @excecao
 nulo caso_irq() {
-    int* c = (int*)GICC_BASE;
+    int* c = (int*)gicc_base;
     int valor = c[GICC_RECONHECER];
     int id = valor & 0x3FF;
     // 1023: interrupção falsa, não precisa avisar o fim

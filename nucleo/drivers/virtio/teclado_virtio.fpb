@@ -9,6 +9,10 @@
     // quantos eventos já foram lidos do anel usado
     int ultimo;
 
+    TecladoVirtio(longo b) {
+        base = b;
+    }
+
     // entrega o buffer id de volta ao dispositivo
     nulo devolver(int id) {
         int* r = (int*)base;
@@ -22,11 +26,6 @@
 
     @sobrepor
     int iniciar() {
-        base = virtio_encontrar(18);
-        se(base == 0) {
-            escrever_tex("[teclado]: virtio-input não encontrado\n");
-            retorne 1;
-        }
         escrever_tex("[teclado]: encontrado em 0x");
         escrever_hex(base);
         escrever_tex("\n");
@@ -46,7 +45,7 @@
         }
         // 8 buffers de 8 bytes, só de gravação, todos entregues ao dispositivo
         por(int i = 0; i < 8; i = i + 1) {
-            desc[i * 2] = DMA_TEC_EVENTOS + ((longo)i * 8);
+            desc[i * 2] = para_fisico(DMA_TEC_EVENTOS + ((longo)i * 8));
             desc[i * 2 + 1] = 0x200000008L;
             disp[2 + i] = (curto)i;
         }
@@ -99,7 +98,22 @@
     }
 }
 
-Teclado* teclado_virtio_criar() {
-    Teclado* t = novo TecladoVirtio;
-    retorne t;
+#classe ControladorTecladoVirtio herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne virtio_serve(d, 18);
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        se(teclado_principal != nulo) {
+            retorne 1;
+        }
+        teclado_def(novo TecladoVirtio(d.base));
+        retorne 0;
+    }
+}
+
+nulo teclado_virtio_registrar() {
+    controlador_registrar(novo ControladorTecladoVirtio);
 }

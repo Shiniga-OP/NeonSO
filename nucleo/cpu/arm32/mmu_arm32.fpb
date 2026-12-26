@@ -4,6 +4,7 @@
 #incluir "../../../plataforma.fpb"
 #incluir "../../drivers/terminal.fpb"
 #incluir "../../memoria/paginas.fpb"
+#incluir "../../memoria/ram.fpb"
 
 // atributos(MAIR): 0 = dispositivo, 1 = Normal sem cache, 2 = Normal com cache
 // bloco: tipo 1 | atributo << 2 | AF << 10 | SH << 8
@@ -13,19 +14,22 @@ estatico longo[512] tabela_l1;
 @alinhado(4096)
 estatico longo[512] tabela_l2;
 
+// entrada da primeira tabela(1 GB cada) onde fica a RAM
+#macro RAM_GB (RAM_INICIO >> 30) #macrofim
+
 nulo mmu_config() {
     por(int i = 0; i < 512; i = i + 1) {
         tabela_l1[i] = 0;
     }
-    // 0 GB: dispositivos, um bloco de 1 GB com atributo 0
+    // 0 GB: dispositivos, um bloco de 1 GB com atributo 0. Os outros entram por mmu_mapear_dispositivo
     tabela_l1[0] = 0x401L;
-    // 1 GB: RAM, aponta para a tabela L2 com blocos de 2 MB
-    tabela_l1[1] = (longo)tabela_l2 | 3L;
+    // o GB da RAM aponta para a tabela L2 com blocos de 2 MB
+    tabela_l1[RAM_GB] = para_fisico((longo)tabela_l2) | 3L;
     longo ini_sem_cache = (QUADRO - RAM_INICIO) >> 21;
     longo fim_sem_cache = (DMA_BASE + DMA_TAM - RAM_INICIO) >> 21;
     longo ini_usuario = (USUARIO_INICIO - RAM_INICIO) >> 21;
     por(int i = 0; i < 512; i = i + 1) {
-        longo ender = RAM_INICIO + ((longo)i << 21);
+        longo ender = para_fisico(RAM_INICIO + ((longo)i << 21));
         se(i >= ini_sem_cache && i < fim_sem_cache) {
             tabela_l2[i] = ender | 0x705L;
         } senao se(i == ini_usuario) {
@@ -39,7 +43,7 @@ nulo mmu_config() {
     // TTBCR: formato longo(bit 31), tabelas com cache(IRGN0, ORGN0, SH0), TTBR0 cobre os 4 GB
     #escrever_reg<TCR_EL1, 0x80003500L>;
     // escreve só a parte baixa do TTBR0. No QEMU a alta começa em 0
-    #escrever_reg<TTBR0_EL1, (longo)tabela_l1>;
+    #escrever_reg<TTBR0_EL1, para_fisico((longo)tabela_l1)>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
     #instrucao<LIMPAR_TLB>;
@@ -56,11 +60,24 @@ nulo mmu_config() {
 
 nulo mmu_trocar_tabela(longo tabela) {
     #instrucao<BARREIRA_DADOS>;
-    #escrever_reg<TTBR0_EL1, tabela>;
+    #escrever_reg<TTBR0_EL1, para_fisico(tabela)>;
     #instrucao<BARREIRA_INST>;
     #instrucao<LIMPAR_TLB>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
+}
+
+// mapeia como dispositivo o bloco de 1 GB do endereço, se ainda não há nada nele
+nulo mmu_mapear_dispositivo(longo endereco) {
+    longo i = endereco >> 30;
+    se(i < 0 || i >= 4) {
+        retorne;
+    }
+    se(tabela_l1[i] != 0) {
+        retorne;
+    }
+    tabela_l1[i] = (i << 30) | 0x401L;
+    mmu_trocar_tabela((longo)tabela_l1);
 }
 
 // cria um espaço de endereços: o núcleo aparece igual em todos, só para o modo privilegiado. 0 = sem memória
@@ -78,36 +95,52 @@ longo mmu_espaco_criar() {
         t1[j] = tabela_l1[j];
         t2[j] = tabela_l2[j];
     }
-    t1[1] = l2 | 3L;
+    t1[RAM_GB] = para_fisico(l2) | 3L;
     retorne l1;
 }
 
 // a tabela L2 de um espaço
 longo* mmu_espaco_l2(longo espaco) {
     longo* t1 = (longo*)espaco;
-    retorne (longo*)(t1[1] & 0xFFFFF000L);
+    retorne (longo*)para_virtual(t1[RAM_GB] & 0xFFFFF000L);
 }
 
 // aponta o bloco do usuário do espaço para a memória do processo
 nulo mmu_espaco_mapear_usuario(longo espaco, longo bloco) {
     longo* t2 = mmu_espaco_l2(espaco);
-    t2[(USUARIO_INICIO - RAM_INICIO) >> 21] = bloco | 0x749L;
+    t2[(USUARIO_INICIO - RAM_INICIO) >> 21] = para_fisico(bloco) | 0x749L;
+}
+
+// endereço do quadro visto pelo programa de usuário
+longo mmu_quadro_usuario() {
+    se(quadro_reservado == 0) {
+        retorne QUADRO;
+    }
+    retorne QUADRO_GRANDE;
 }
 
 // libera o quadro de vídeo ao modo usuário neste espaço(sem cache, leitura e escrita)
 nulo mmu_espaco_mapear_quadro(longo espaco) {
     longo* t2 = mmu_espaco_l2(espaco);
-    longo ini = (QUADRO - RAM_INICIO) >> 21;
-    longo n = QUADRO_TAM >> 21;
-    por(longo i = ini; i < ini + n; i++) {
-        t2[i] = (RAM_INICIO + (i << 21)) | 0x745L;
+    longo ini = (mmu_quadro_usuario() - RAM_INICIO) >> 21;
+    longo quadro = QUADRO;
+    longo tam = QUADRO_TAM;
+    // o fixo é sem cache. O reservado usa cache, igual ao mapeamento do núcleo
+    longo atributos = 0x745L;
+    se(quadro_reservado != 0) {
+        quadro = quadro_reservado;
+        tam = quadro_reservado_tam;
+        atributos = 0x749L;
+    }
+    por(longo i = 0; i < (tam >> 21); i++) {
+        t2[ini + i] = para_fisico(quadro + (i << 21)) | atributos;
     }
 }
 
 // 1 se o quadro de vídeo está liberado ao modo usuário neste espaço
 longo mmu_espaco_tem_quadro(longo espaco) {
     longo* t2 = mmu_espaco_l2(espaco);
-    longo ini = (QUADRO - RAM_INICIO) >> 21;
+    longo ini = (mmu_quadro_usuario() - RAM_INICIO) >> 21;
     // bit 6: acesso do modo usuário
     se((t2[ini] & 0x40L) != 0) {
         retorne 1;

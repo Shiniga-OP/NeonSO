@@ -14,6 +14,8 @@
 estatico final int DESCRITORES_MAX = 16;
 // comando de /disp/video: arg aponta para 4 longos(x, y, largura, altura)
 estatico final longo CTL_VIDEO_ATUALIZAR = 0x4E01;
+// comando de /disp/video: grava em arg 3 longos(largura, altura, bytes por linha)
+estatico final longo CTL_VIDEO_OBTER_TAM = 0x4E02;
 
 // descritor 1 e 2: UART e tela. A tela é atualizada uma vez só no fim
 longo console_escrever(longo buf, longo tam) {
@@ -124,21 +126,32 @@ longo console_escrever(longo buf, longo tam) {
 }
 
 #classe DispVideo herda Disp {
-    // libera o quadro ao processo, no endereço QUADRO. O tamanho pedido não passa do quadro
+    // libera o quadro ao processo e devolve o endereço dele. O tamanho pedido não passa do quadro
     @sobrepor
     longo mapear(longo espaco, longo tam) {
-        se(tam <= 0 || tam > QUADRO_TAM) {
+        longo max = QUADRO_TAM;
+        se(quadro_reservado != 0) {
+            max = quadro_reservado_tam;
+        }
+        se(tam <= 0 || tam > max) {
             retorne ERRO_ARG_INVALIDO;
         }
         mmu_espaco_mapear_quadro(espaco);
         // o espaço está em uso: trocar a tabela de novo limpa o TLB
         mmu_espaco_usar(espaco);
-        retorne QUADRO;
+        retorne mmu_quadro_usuario();
     }
 
-    // manda a GPU mostrar o retângulo do quadro
+    // informa o tamanho da tela ou manda a GPU mostrar o retângulo do quadro
     @sobrepor
     longo controlar(longo cmd, longo arg) {
+        se(cmd == CTL_VIDEO_OBTER_TAM && arg != 0) {
+            longo* t = (longo*)arg;
+            t[0] = LARGURA;
+            t[1] = ALTURA;
+            t[2] = BYTES_LINHA;
+            retorne 0;
+        }
         se(cmd != CTL_VIDEO_ATUALIZAR || arg == 0) {
             retorne ERRO_ARG_INVALIDO;
         }

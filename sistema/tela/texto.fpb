@@ -3,8 +3,9 @@
 #incluir "graficos.fpb"
 #incluir "utf8.fpb"
 
-estatico final int COLUNAS = 128;
-estatico final int LINHAS = 96;
+// calculados em con_iniciar pelo tamanho da tela
+estatico int COLUNAS = 128;
+estatico int LINHAS = 96;
 
 estatico int con_col;
 estatico int con_lin;
@@ -54,14 +55,14 @@ nulo con_atualizar() {
 
 // desenha o caractere c(32 a 126) na célula(col, lin)
 nulo con_glifo(int c, int col, int lin) {
-    int* tela = (int*)QUADRO;
+    int* tela = (int*)quadro_obter();
     int base = (c - 32) * 8;
     int x0 = col * 8;
     int y0 = lin * 8;
     con_marcar(x0, y0, x0 + 8, y0 + 8);
     por(int r = 0; r < 8; r = r + 1) {
         int bits = fonte[base + r];
-        int pos = (y0 + r) * LARGURA + x0;
+        int pos = (y0 + r) * (BYTES_LINHA / 4) + x0;
         por(int b = 0; b < 8; b = b + 1) {
             se(((bits >> b) & 1) == 1) {
                 tela[pos + b] = con_fg;
@@ -75,14 +76,16 @@ nulo con_glifo(int c, int col, int lin) {
 // sobe a tela 8 linhas de pixels e limpa a última
 nulo con_rolar() {
     con_marcar(0, 0, LARGURA, ALTURA);
-    longo* tela = (longo*)QUADRO;
-    int deslocar = 8 * LARGURA / 2;
-    int total = (ALTURA - 8) * LARGURA / 2;
+    longo* tela = (longo*)quadro_obter();
+    // 8 linhas de pixels, contadas em longos
+    int deslocar = BYTES_LINHA;
+    int base = (LINHAS - 1) * 8;
+    int total = base / 8 * BYTES_LINHA;
     por(int i = 0; i < total; i = i + 1) {
         tela[i] = tela[i + deslocar];
     }
-    int* tela32 = (int*)QUADRO;
-    por(int i = (ALTURA - 8) * LARGURA; i < ALTURA * LARGURA; i = i + 1) {
+    int* tela32 = (int*)quadro_obter();
+    por(int i = base * (BYTES_LINHA / 4); i < ALTURA * (BYTES_LINHA / 4); i = i + 1) {
         tela32[i] = con_bg;
     }
 }
@@ -142,6 +145,9 @@ nulo con_saida(car c) {
 }
 
 nulo con_iniciar() {
+    // a fonte é de 8x8
+    COLUNAS = LARGURA / 8;
+    LINHAS = ALTURA / 8;
     con_fg = (int)0xFFFFFFFFL;
     con_bg = (int)0xFF000000L;
     con_col = 0;

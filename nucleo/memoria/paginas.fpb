@@ -12,6 +12,9 @@ estatico longo total_paginas;
 estatico byte* ordem_livre;
 estatico byte* ordem_usada;
 estatico int* refs;
+// quadro de vídeo grande, separado por paginas_reservar. 0 = usa o fixo
+estatico longo quadro_reservado;
+estatico longo quadro_reservado_tam;
 
 longo ender_de(longo i) {
     retorne base_paginas + (i << 12);
@@ -113,6 +116,32 @@ longo paginas_alocar(int ordem) {
         p[j] = 0;
     }
     retorne ender_de(i);
+}
+
+// reserva pra sempre blocos livres de 2 MB seguidos, do topo pra baixo. Devolve o começo, ou 0
+longo paginas_reservar(longo tam) {
+    longo passo = 1L << ORDEM_MAX;
+    longo n = (tam + 0x1FFFFFL) >> 21;
+    longo achados = 0;
+    longo estado = cpu_int_travar();
+    por(longo i = (total_paginas & -passo) - passo; i >= 0; i = i - passo) {
+        se(ordem_livre[i] == ORDEM_MAX) {
+            achados++;
+        } senao {
+            achados = 0;
+        }
+        se(achados == n) {
+            por(longo j = 0; j < n; j++) {
+                retirar(i + j * passo, ORDEM_MAX);
+            }
+            quadro_reservado = ender_de(i);
+            quadro_reservado_tam = n << 21;
+            cpu_int_destravar(estado);
+            retorne quadro_reservado;
+        }
+    }
+    cpu_int_destravar(estado);
+    retorne 0;
 }
 
 nulo paginas_referenciar(longo e) {

@@ -2,9 +2,9 @@
 #incluir "../../nucleo/drivers/video.fpb"
 
 nulo limpar_tela(longo cor) {
-    int* tela = (int*)QUADRO;
+    int* tela = (int*)quadro_obter();
     int c = (int)cor;
-    por(int i = 0; i < LARGURA * ALTURA; i++) {
+    por(int i = 0; i < BYTES_LINHA / 4 * ALTURA; i++) {
         tela[i] = c;
     }
 }
@@ -13,8 +13,8 @@ nulo escrever_pixel(int x, int y, longo cor) {
     se(x < 0 || y < 0 || x >= LARGURA || y >= ALTURA) {
         retorne;
     }
-    int* tela = (int*)QUADRO;
-    tela[y * LARGURA + x] = (int)cor;
+    int* tela = (int*)quadro_obter();
+    tela[y * (BYTES_LINHA / 4) + x] = (int)cor;
 }
 
 nulo retangulo(int x, int y, int l, int a, longo cor) {

@@ -3,10 +3,23 @@
 #incluir "terminal.fpb"
 #incluir "../../plataforma.fpb"
 
-estatico final int LARGURA = 1024;
-estatico final int ALTURA = 768;
+// o controlador de vídeo troca pelo tamanho da tela
+estatico int LARGURA = 1024;
+estatico int ALTURA = 768;
+// bytes de uma linha do quadro, com o preenchimento do fim. Sempre múltiplo de 4
+estatico int BYTES_LINHA = 4096;
+// onde o quadro está. No kernel muda se a tela não couber em QUADRO_TAM
+// 0 = o quadro fixo. O fpbc não aceita conta no valor inicial de uma global
+estatico longo quadro_endereco;
 
-// qualquer vídeo cujo quadro fica em QUADRO, em pixels de 32 bits
+longo quadro_obter() {
+    se(quadro_endereco == 0) {
+        retorne QUADRO;
+    }
+    retorne quadro_endereco;
+}
+
+// qualquer vídeo cujo quadro fica em quadro_obter(), em pixels de 32 bits
 #classe Video {
     // 0 = ok
     int iniciar() {
@@ -26,15 +39,6 @@ nulo video_def(Video* v) {
     video_principal = v;
 }
 
-// o vídeo desta placa
-Video* video_criar() {
-    #se(VIRT)
-        retorne video_virtio_criar();
-    #senao
-        retorne nulo;
-    #sefim
-}
-
 int att_area(int x, int y, int l, int a) {
     se(video_principal == nulo) {
         retorne 1;
@@ -49,15 +53,10 @@ int att_tela() {
 
 int video_iniciar() {
     se(video_principal == nulo) {
-        video_principal = video_criar();
-    }
-    se(video_principal == nulo) {
         escrever_tex("[ERRO]: sem driver de vídeo para esta placa\n");
         retorne 1;
     }
     retorne video_principal.iniciar();
 }
 
-#se(VIRT)
-    #incluir "virtio/video_virtio.fpb"
-#sefim
+#incluir "virtio/video_virtio.fpb"

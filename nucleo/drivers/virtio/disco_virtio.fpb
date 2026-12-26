@@ -24,6 +24,12 @@ estatico byte[1] status_byte;
 
     @sobrepor
     int iniciar() {
+        por(int i = 0; i < 16; i = i + 1) {
+            disponivel_anel[i] = 0;
+        }
+        por(int i = 0; i < 64; i = i + 1) {
+            usado_anel[i] = 0;
+        }
         virtio_iniciar(base, (longo)desc_tabela, (longo)disponivel_anel, (longo)usado_anel);
         retorne 0;
     }
@@ -39,11 +45,11 @@ estatico byte[1] status_byte;
                 desc_tabela[i] = 0;
             }
             // 0: requisição(16 bytes, proximo = 1) | 1: dados(512 bytes, gravar + proximo = 2) | 2: status(1 byte, gravar)
-            desc_tabela[0] = (longo)blk_req;
+            desc_tabela[0] = para_fisico((longo)blk_req);
             desc_tabela[1] = 0x0001000100000010L;
-            desc_tabela[2] = destino;
+            desc_tabela[2] = para_fisico(destino);
             desc_tabela[3] = 0x0002000300000200L;
-            desc_tabela[4] = (longo)status_byte;
+            desc_tabela[4] = para_fisico((longo)status_byte);
             desc_tabela[5] = 0x200000001L;
             curto idx = disponivel_anel[1];
             disponivel_anel[2 + (idx & 7)] = 0;
@@ -73,15 +79,26 @@ estatico byte[1] status_byte;
     }
 }
 
-Disco* disco_virtio_procurar() {
-    escrever_tex("[disco]: procurando virtio-blk...\n");
-    longo base = virtio_encontrar(2);
-    se(base == 0) {
-        retorne nulo;
+#classe ControladorDiscoVirtio herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne virtio_serve(d, 2);
     }
-    escrever_tex("[disco]: encontrado em 0x");
-    escrever_hex(base);
-    escrever_tex("\n");
-    Disco* d = novo DiscoVirtio(base);
-    retorne d;
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        // os anéis são estáticos: só um disco por vez
+        se(disco_principal != nulo) {
+            retorne 1;
+        }
+        escrever_tex("[disco]: encontrado em 0x");
+        escrever_hex(d.base);
+        escrever_tex("\n");
+        disco_def(novo DiscoVirtio(d.base));
+        retorne 0;
+    }
+}
+
+nulo disco_virtio_registrar() {
+    controlador_registrar(novo ControladorDiscoVirtio);
 }

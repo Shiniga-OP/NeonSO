@@ -1,9 +1,31 @@
 // boot/boot.fpb
 #incluir "../nucleo/drivers/terminal.fpb"
 #incluir "carga.fpb"
+#incluir "../nucleo/drivers/placa.fpb"
 
 #macro PILHA_TAM 16384 #macrofim
 #incluir "../nucleo/cpu/partida.fpb"
+
+// o kernel procura a árvore no começo da RAM: se ela veio em outro lugar, copia pra lá
+nulo dtb_posicionar() {
+    se(dtb_entrada == 0 || dtb_entrada == RAM_INICIO || (dtb_entrada & 7) != 0) {
+        retorne;
+    }
+    se(dtb_ler32(dtb_entrada) != 0xd00dfeedL) {
+        retorne;
+    }
+    longo tam = dtb_ler32(dtb_entrada + 4);
+    // no máximo 1 MB, e sem sobrepor a origem com o destino
+    se(tam > 0x100000L || (dtb_entrada < RAM_INICIO + tam && dtb_entrada + tam > RAM_INICIO)) {
+        escrever_tex("[bootloader]: não deu pra mover a árvore\n");
+        retorne;
+    }
+    byte* origem = (byte*)dtb_entrada;
+    byte* destino = (byte*)RAM_INICIO;
+    por(longo i = 0; i < tam; i++) {
+        destino[i] = origem[i];
+    }
+}
 
 // vai pro kernel, no nível de privilégio dele
 nulo saltar_kernel() {
@@ -11,8 +33,15 @@ nulo saltar_kernel() {
 }
 
 nulo principal() {
+    dtb_posicionar();
+    // o endereço da UART vem da árvore: ela tem que estar no lugar antes
     uart_config();
-    escrever_tex("\n[bootloader]: Carregando kernel...\n");
+    // o bootloader só precisa do disco
+    uart_pl011_registrar();
+    disco_virtio_registrar();
+    placa_listar();
+    controladores_ligar();
+    escrever_tex("[bootloader]: Carregando kernel...\n");
     se(carregar_kernel() == 0) {
         saltar_kernel();
     }

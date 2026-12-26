@@ -36,7 +36,9 @@ nulo uart_config() {
     se(uart_principal == nulo) {
         uart_principal = uart_criar();
     }
-    uart_principal.configurar();
+    se(uart_principal != nulo) {
+        uart_principal.configurar();
+    }
 }
 
 nulo escrever_car(car c) {

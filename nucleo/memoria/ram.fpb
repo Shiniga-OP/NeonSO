@@ -1,0 +1,128 @@
+// nucleo/memoria/ram.fpb
+// RAM informada pela árvore de dispositivos. Não usa novo: roda antes do alocador
+#incluir "../../plataforma.fpb"
+
+// primeira região de RAM da árvore. Tamanho 0 = não achou
+estatico longo ram_inicio;
+estatico longo ram_tam;
+
+// endereço físico menos o virtual, na RAM. 0 enquanto o mapa é de identidade
+estatico longo fisico_menos_virtual;
+
+// o que os dispositivos e as tabelas de páginas enxergam
+longo para_fisico(longo endereco) {
+    retorne endereco + fisico_menos_virtual;
+}
+
+longo para_virtual(longo endereco) {
+    retorne endereco - fisico_menos_virtual;
+}
+
+// 4 bytes big-endian. Byte a byte: sem MMU, acesso desalinhado falha
+longo dtb_ler32(longo endereco) {
+    byte* p = (byte*)endereco;
+    longo v = 0;
+    por(int i = 0; i < 4; i = i + 1) {
+        longo b = p[i] & 255;
+        v = (v << 8) | b;
+    }
+    retorne v;
+}
+
+int texto_igual(car* a, car* b) {
+    longo i = 0;
+    enquanto(a[i] != 0) {
+        se(a[i] != b[i]) {
+            retorne 0;
+        }
+        i = i + 1;
+    }
+    se(b[i] != 0) {
+        retorne 0;
+    }
+    retorne 1;
+}
+
+// junta 1 ou 2 inteiros de 4 bytes
+longo dtb_ler_celulas(longo endereco, int celulas) {
+    longo v = dtb_ler32(endereco);
+    se(celulas == 2) {
+        v = (v << 32) | dtb_ler32(endereco + 4);
+    }
+    retorne v;
+}
+
+// procura o nó de memória, filho da raiz
+nulo ram_ler(longo dtb) {
+    se(dtb_ler32(dtb) != 0xd00dfeedL) {
+        retorne;
+    }
+    longo pos = dtb + dtb_ler32(dtb + 8);
+    longo textos = dtb + dtb_ler32(dtb + 12);
+    longo limite = dtb + dtb_ler32(dtb + 4);
+    int nivel = -1;
+    int n = 2;
+    int m = 1;
+    longo regiao = 0;
+    longo regiao_tam = 0;
+    int eh_memoria = 0;
+
+    enquanto(pos < limite && ram_tam == 0) {
+        longo marca = dtb_ler32(pos);
+        pos = pos + 4;
+        se(marca == 1 || marca == 2) {
+            se(nivel == 1 && eh_memoria == 1 && n >= 1 && n <= 2 && m >= 1 && m <= 2 && regiao_tam >= (n + m) * 4) {
+                // a árvore fala em endereço físico
+                ram_inicio = para_virtual(dtb_ler_celulas(regiao, n));
+                ram_tam = dtb_ler_celulas(regiao + n * 4, m);
+            }
+            eh_memoria = 0;
+            regiao_tam = 0;
+        }
+        se(marca == 1) {
+            nivel = nivel + 1;
+            byte* nome_no = (byte*)pos;
+            longo c = 0;
+            enquanto(nome_no[c] != 0) {
+                c = c + 1;
+            }
+            pos = pos + ((c + 4) >> 2) * 4;
+        } senao se(marca == 2) {
+            nivel = nivel - 1;
+        } senao se(marca == 3) {
+            longo tam = dtb_ler32(pos);
+            car* nome = (car*)(textos + dtb_ler32(pos + 4));
+            longo dados = pos + 8;
+            se(nivel == 0 && texto_igual(nome, "#address-cells") == 1) {
+                n = (int)dtb_ler32(dados);
+            }
+            se(nivel == 0 && texto_igual(nome, "#size-cells") == 1) {
+                m = (int)dtb_ler32(dados);
+            }
+            se(texto_igual(nome, "device_type") == 1) {
+                eh_memoria = texto_igual((car*)dados, "memory");
+            }
+            se(texto_igual(nome, "reg") == 1) {
+                regiao = dados;
+                regiao_tam = tam;
+            }
+            pos = dados + ((tam + 3) >> 2) * 4;
+        } senao se(marca != 4) {
+            pare;
+        }
+    }
+}
+
+// fim da memória do alocador. Sem árvore, fica PAGINAS_FIM
+longo memoria_fim() {
+    ram_ler(RAM_INICIO);
+    longo fim = (ram_inicio + ram_tam) & -0x200000L;
+    se(ram_tam == 0 || fim <= PAGINAS_INICIO) {
+        retorne PAGINAS_FIM;
+    }
+    // dali pra cima fica a janela do quadro grande
+    se(fim > QUADRO_GRANDE) {
+        retorne QUADRO_GRANDE;
+    }
+    retorne fim;
+}

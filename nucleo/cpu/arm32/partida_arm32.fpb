@@ -3,13 +3,17 @@
 // quem inclui define PILHA_TAM antes e declara a função principal
 #incluir "../../../plataforma.fpb"
 #incluir "../../drivers/terminal.fpb"
+#incluir "../../memoria/ram.fpb"
 
 @alinhado(16)
 estatico byte[PILHA_TAM] pilha;
 
-// primeiro código do binário: sem pilha, então @nua e só registradores
+// o que veio no registrador da árvore. Só vale se quem chamou seguiu o protocolo
+estatico longo dtb_entrada;
+
+// o mesmo código em dois endereços: onde foi carregado e, depois do mapa, onde foi ligado
 @nua
-nulo inicio() {
+nulo inicio_virtual() {
     #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
     principal();
     enquanto(1 == 1) {
@@ -17,11 +21,95 @@ nulo inicio() {
     }
 }
 
+// o ligador grava aqui o endereço de ligação, que não muda com o lugar da carga
+estatico nulo*[1] entrada_virtual = { @inicio_virtual };
+
+// mapa provisório, até o mmu_config montar o definitivo
+@alinhado(4096)
+estatico longo[512] partida_l1;
+@alinhado(4096)
+estatico longo[512] partida_l2;
+
+// se o código não está no endereço de ligação, liga a MMU pra ele existir lá
+nulo mmu_partida() {
+    // no código, "@" e nomes de globais são relativos ao PC: valem o lugar da carga
+    nulo* aqui = @inicio_virtual;
+    longo atual = (longo)aqui & 0xFFFFFFFFL;
+    longo ligado = (longo)entrada_virtual[0] & 0xFFFFFFFFL;
+    longo dif = atual - ligado;
+    se(dif == 0) {
+        retorne;
+    }
+    longo gb = atual >> 30;
+    // o 1o GB é dos dispositivos, e o da ligação não pode ter os dois mapas
+    se((dif & 0x1FFFFFL) != 0 || gb == 0 || gb == (RAM_INICIO >> 30)) {
+        escrever_tex("[partida]: endereço de carga sem suporte\n");
+        enquanto(1 == 1) {
+            #instrucao<ESPERAR_EVENTO>;
+        }
+    }
+    fisico_menos_virtual = dif;
+    por(int i = 0; i < 512; i = i + 1) {
+        partida_l1[i] = 0;
+        partida_l2[i] = (RAM_INICIO + dif + ((longo)i << 21)) | 0x709L;
+    }
+    partida_l1[0] = 0x401L;
+    // identidade: o código continua rodando no instante em que a MMU liga
+    partida_l1[gb] = (gb << 30) | 0x709L;
+    partida_l1[RAM_INICIO >> 30] = ((longo)partida_l2 & 0xFFFFFFFFL) | 3L;
+    #escrever_reg<MAIR_EL1, 0xFF4400L>;
+    #escrever_reg<TCR_EL1, 0x80003500L>;
+    #escrever_reg<TTBR0_EL1, (longo)partida_l1>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+    #instrucao<LIMPAR_TLB>;
+    #instrucao<LIMPAR_ICACHE>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+    longo sctlr = #ler_reg<SCTLR_EL1>;
+    sctlr = (sctlr - (sctlr & 0x2L)) | 0x1005L;
+    #escrever_reg<SCTLR_EL1, sctlr>;
+    #instrucao<BARREIRA_INST>;
+}
+
+// primeiro código do binário: sem pilha, então @nua e só registradores
+@nua
+nulo inicio() {
+    longo dtb = #ler_reg<DTB>;
+    dtb_entrada = dtb;
+    #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
+    mmu_partida();
+    // o valor guardado é o de ligação: a chamada já cai no endereço virtual
+    nulo* continuar = entrada_virtual[0];
+    continuar();
+}
+
+// endereço físico do kernel, usado com a MMU já desligada
+estatico longo partida_destino;
+
+// roda pelo endereço físico(mapa de identidade): desliga a MMU e as caches e entra no kernel
+@nua
+nulo partida_desligar_e_saltar() {
+    longo sctlr = #ler_reg<SCTLR_EL1>;
+    sctlr = sctlr - (sctlr & 0x1005L);
+    #escrever_reg<SCTLR_EL1, sctlr>;
+    #instrucao<BARREIRA_INST>;
+    nulo* kernel = @(partida_destino);
+    kernel();
+}
+
 // executa o kernel em "entrada". No virt já estamos no modo SVC, e o kernel define a própria pilha
 nulo cpu_saltar_kernel(longo entrada, longo pilha_kernel) {
     escrever_tex("[bootloader]: saltando pro kernel\n");
-    nulo* kernel = @(entrada);
-    kernel();
+    se(fisico_menos_virtual == 0) {
+        nulo* kernel = @(entrada);
+        kernel();
+        retorne;
+    }
+    partida_destino = para_fisico(entrada) & 0xFFFFFFFFL;
+    nulo* stub = @partida_desligar_e_saltar;
+    nulo* desligar = @(para_fisico((longo)stub & 0xFFFFFFFFL));
+    desligar();
 }
 
 // descarta a pilha atual(inclusive o quadro da exceção) e recomeça em kernel_retomar

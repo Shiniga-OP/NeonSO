@@ -2,6 +2,8 @@
 // PL011: virt do QEMU, Raspberry Pi
 #incluir "../terminal.fpb"
 #incluir "../../memoria/memoria.fpb"
+#incluir "../../memoria/ram.fpb"
+#incluir "../controlador.fpb"
 
 #classe Pl011 herda Uart {
     longo base;
@@ -46,7 +48,103 @@
     }
 }
 
+// endereço do primeiro PL011 entre os filhos da raiz da árvore. 0 = não achou
+longo pl011_procurar(longo dtb) {
+    se(dtb_ler32(dtb) != 0xd00dfeedL) {
+        retorne 0;
+    }
+    longo pos = dtb + dtb_ler32(dtb + 8);
+    longo textos = dtb + dtb_ler32(dtb + 12);
+    longo limite = dtb + dtb_ler32(dtb + 4);
+    int nivel = -1;
+    int n = 2;
+    longo regiao = 0;
+    int eh_pl011 = 0;
+
+    enquanto(pos < limite) {
+        longo marca = dtb_ler32(pos);
+        pos = pos + 4;
+        // as propriedades vêm antes dos filhos: o começo ou o fim de um nó fecha o anterior
+        se(marca == 1 || marca == 2) {
+            se(nivel == 1 && eh_pl011 == 1 && regiao != 0) {
+                retorne dtb_ler_celulas(regiao, n);
+            }
+            eh_pl011 = 0;
+            regiao = 0;
+        }
+        se(marca == 1) {
+            nivel = nivel + 1;
+            byte* nome_no = (byte*)pos;
+            longo c = 0;
+            enquanto(nome_no[c] != 0) {
+                c = c + 1;
+            }
+            pos = pos + ((c + 4) >> 2) * 4;
+        } senao se(marca == 2) {
+            nivel = nivel - 1;
+        } senao se(marca == 3) {
+            longo tam = dtb_ler32(pos);
+            car* nome = (car*)(textos + dtb_ler32(pos + 4));
+            longo dados = pos + 8;
+            se(nivel == 0 && texto_igual(nome, "#address-cells") == 1) {
+                n = (int)dtb_ler32(dados);
+            }
+            // "compatible" é uma lista de textos, um depois do outro
+            se(texto_igual(nome, "compatible") == 1) {
+                byte* lista = (byte*)dados;
+                longo i = 0;
+                enquanto(i < tam) {
+                    se(texto_igual((car*)(dados + i), "arm,pl011") == 1) {
+                        eh_pl011 = 1;
+                    }
+                    enquanto(i < tam && lista[i] != 0) {
+                        i = i + 1;
+                    }
+                    i = i + 1;
+                }
+            }
+            se(texto_igual(nome, "reg") == 1) {
+                regiao = dados;
+            }
+            pos = dados + ((tam + 3) >> 2) * 4;
+        } senao se(marca != 4) {
+            pare;
+        }
+    }
+    retorne 0;
+}
+
+// a UART descrita na árvore, que fica no começo da RAM. Nula = não há PL011
 Uart* uart_pl011_criar() {
-    Uart* u = novo Pl011(UART_BASE);
+    longo base = pl011_procurar(RAM_INICIO);
+    se(base == 0) {
+        retorne nulo;
+    }
+    Uart* u = novo Pl011(base);
     retorne u;
+}
+
+// 1 quando o controlador já trocou a UART do começo pela da lista de dispositivos
+estatico int uart_da_dtb;
+
+#classe ControladorPl011 herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne dispositivo_e(d, "arm,pl011");
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        se(uart_da_dtb == 1) {
+            retorne 1;
+        }
+        uart_def(novo Pl011(d.base));
+        uart_principal.configurar();
+        uart_da_dtb = 1;
+        retorne 0;
+    }
+}
+
+nulo uart_pl011_registrar() {
+    controlador_registrar(novo ControladorPl011);
 }

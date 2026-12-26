@@ -1,0 +1,103 @@
+// nucleo/drivers/controlador.fpb
+// liga o que a placa tem(Dispositivo) a quem sabe usar(Controlador), em tempo de execução
+
+#classe Dispositivo {
+    // mesmo texto do "compatible" da device tree, pra ela poder preencher a lista depois
+    // um ou mais textos seguidos, cada um terminado em 0
+    car* compativel;
+    longo compativel_tam;
+    longo base;
+    // segunda região do dispositivo. 0 = não tem
+    longo base2;
+    int ligado;
+    Dispositivo* prox;
+}
+
+#classe Controlador {
+    Controlador* prox;
+
+    // 1 se este controlador atende o dispositivo
+    int serve(Dispositivo* d) {
+        retorne 0;
+    }
+
+    // cria o objeto e entrega ao subsistema. 0 = ok
+    int ligar(Dispositivo* d) {
+        retorne 1;
+    }
+}
+
+estatico Dispositivo* dispositivos;
+estatico Dispositivo* dispositivo_ultimo;
+estatico Controlador* controladores;
+
+// entra no fim: a ordem da placa é mantida
+nulo dispositivo_adicionar(car* compativel, longo base) {
+    Dispositivo* d = novo Dispositivo;
+    d.compativel = compativel;
+    longo tam = 0;
+    enquanto(compativel[tam] != 0) {
+        tam = tam + 1;
+    }
+    d.compativel_tam = tam + 1;
+    d.base = base;
+    d.base2 = 0;
+    d.ligado = 0;
+    d.prox = nulo;
+    se(dispositivos == nulo) {
+        dispositivos = d;
+    } senao {
+        dispositivo_ultimo.prox = d;
+    }
+    dispositivo_ultimo = d;
+}
+
+// entra no começo: o último registrado tem prioridade
+nulo controlador_registrar(Controlador* c) {
+    c.prox = controladores;
+    controladores = c;
+}
+
+// 1 se "nome" é um dos textos do compatível
+int dispositivo_e(Dispositivo* d, car* nome) {
+    longo i = 0;
+    enquanto(i < d.compativel_tam) {
+        longo n = 0;
+        int igual = 1;
+        enquanto(d.compativel[i] != 0) {
+            se(igual == 1) {
+                se(d.compativel[i] != nome[n]) {
+                    igual = 0;
+                } senao {
+                    n = n + 1;
+                }
+            }
+            i = i + 1;
+        }
+        se(igual == 1) {
+            se(nome[n] == 0) {
+                retorne 1;
+            }
+        }
+        i = i + 1;
+    }
+    retorne 0;
+}
+
+nulo controladores_ligar() {
+    Dispositivo* d = dispositivos;
+    enquanto(d != nulo) {
+        Controlador* c = controladores;
+        enquanto(c != nulo) {
+            se(d.ligado == 0) {
+                se(c.serve(d) == 1) {
+                    se(c.ligar(d) == 0) {
+                        d.ligado = 1;
+                    }
+                }
+            }
+            c = c.prox;
+        }
+        d = d.prox;
+    }
+}

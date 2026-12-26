@@ -2,6 +2,7 @@
 // até 1024 bytes: páginas divididas em objetos de mesmo tamanho. Acima disso: páginas inteiras
 #incluir "../../plataforma.fpb"
 #incluir "paginas.fpb"
+#incluir "ram.fpb"
 #incluir "../cpu/cpu.fpb"
 
 // cabeçalho da página dividida: classe, 2 longos de objetos ocupados
@@ -16,7 +17,7 @@ estatico longo[6] objetos_livres;
 nulo memoria_iniciar() {
     // globais com novo rodam antes do inicio
     se(base_paginas == 0) {
-        paginas_iniciar(PAGINAS_INICIO, PAGINAS_FIM);
+        paginas_iniciar(PAGINAS_INICIO, memoria_fim());
     }
 }
 

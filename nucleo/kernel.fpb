@@ -5,6 +5,9 @@
 #incluir "drivers/terminal.fpb"
 #incluir "drivers/video.fpb"
 #incluir "drivers/teclado.fpb"
+#incluir "drivers/disco.fpb"
+#incluir "drivers/placa.fpb"
+#incluir "memoria/ram.fpb"
 #incluir "cpu/cpu.fpb"
 #incluir "cpu/supervisor.fpb"
 #incluir "processos/processos.fpb"
@@ -20,13 +23,49 @@ nulo kernel_parar(car* motivo) {
     cpu_parar();
 }
 
+// para se os endereços fixos da plataforma não cabem na RAM da árvore
+nulo ram_conferir() {
+    se(ram_tam == 0) {
+        escrever_tex("[memória]: a árvore não informa a RAM\n");
+        retorne;
+    }
+    escrever_tex("[memória]: RAM em 0x");
+    escrever_hex(ram_inicio);
+    escrever_tex(", ");
+    escrever_decimal(ram_tam >> 20);
+    escrever_tex(" MB\n");
+    se(ram_inicio != RAM_INICIO || ram_inicio + ram_tam < PAGINAS_FIM) {
+        kernel_parar("a RAM não comporta o mapa de memória");
+    }
+}
+
+// registra todos os controladores: a árvore de dispositivos escolhe quais ligar
+nulo drivers_iniciar() {
+    gic_v2_registrar();
+    uart_pl011_registrar();
+    disco_virtio_registrar();
+    video_virtio_registrar();
+    teclado_virtio_registrar();
+    placa_listar();
+    // a MMU só conhece o primeiro GB: mapeia o resto antes de tocar nos dispositivos
+    Dispositivo* d = dispositivos;
+    enquanto(d != nulo) {
+        mmu_mapear_dispositivo(d.base);
+        mmu_mapear_dispositivo(d.base2);
+        d = d.prox;
+    }
+    controladores_ligar();
+}
+
 nulo principal() {
     uart_config();
-    escrever_tex("[Kernel]: Neon 0.0.2\n");
+    escrever_tex("[Kernel]: Neon 0.0.3\n");
     escrever_tex("[Kernel]: executando no nível ");
     escrever_decimal(cpu_nivel());
     escrever_tex("\n");
     cpu_config_base();
+    drivers_iniciar();
+    ram_conferir();
     video_iniciar();
     con_iniciar();
     teclado_iniciar();

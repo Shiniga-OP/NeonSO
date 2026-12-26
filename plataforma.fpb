@@ -1,12 +1,14 @@
 // plataforma.fpb
 // endereços fixos:
 // programa de usuário(EL0): 1 bloco de 2 MB, carregado do disco pelo bootloader
-#macro USUARIO_INICIO 0x46000000L #macrofim
+#macro USUARIO_INICIO (RAM_INICIO + 0x6000000L) #macrofim
 #macro USUARIO_TAM 0x200000L #macrofim
 // área do mapear dentro do bloco, a partir do começo dele. Também é o tamanho máximo de um programa
 #macro AREA_INICIO 0x100000L #macrofim
 #macro AREA_FIM 0x180000L #macrofim
-#macro PROGRAMA_SETOR 1024L #macrofim
+#macro PROGRAMA_SETOR 1536L #macrofim
+// onde o kernel começa no disco: antes dele ficam 256 KB pro bootloader
+#macro KERNEL_SETOR 512L #macrofim
 
 // última página do bloco do usuário: argc, argv e os textos dos argumentos. A pilha começa logo abaixo
 #macro ARGS_TAM 4096L #macrofim
@@ -25,41 +27,36 @@
 #sefim
 
 #se(VIRT)
-    // dispositivos
-    #macro GICD_BASE 0x08000000L #macrofim
-    #macro GICC_BASE 0x08010000L #macrofim
-    #macro UART_BASE 0x09000000L #macrofim
-    // virtio-mmio: 32 slots seguidos
-    #macro VIRTIO_BASE 0x0a000000L #macrofim
-    #macro VIRTIO_PASSO 512L #macrofim
-    #macro VIRTIO_SLOTS 32 #macrofim
-    
+    // os endereços dos dispositivos vêm da árvore
     // RAM
+    // alinhado em 1 GB. Mudando aqui, mude o RAM_BASE do Makefile
     #macro RAM_INICIO 0x40000000L #macrofim
-    #macro KERNEL_INICIO 0x40200000L #macrofim
+    #macro KERNEL_INICIO (RAM_INICIO + 0x200000L) #macrofim
     // pixels em BGRA de 32 bits, lidos como 0xAARRGGBB. Reserva de 4 MB
-    #macro QUADRO 0x44000000L #macrofim
+    #macro QUADRO (RAM_INICIO + 0x4000000L) #macrofim
     #macro QUADRO_TAM 0x400000L #macrofim
-    #macro HEAP_INICIO 0x45000000L #macrofim
+    // onde o programa de usuário vê um quadro maior que QUADRO_TAM. Não há RAM neste endereço
+    #macro QUADRO_GRANDE (RAM_INICIO + 0x3C000000L) #macrofim
+    #macro HEAP_INICIO (RAM_INICIO + 0x5000000L) #macrofim
     #macro HEAP_TAM 0x1000000L #macrofim
     
     // região de 2 MB sem cache, compartilhada com os dispositivos
     // fica logo depois do quadro de vídeo
-    #macro DMA_BASE 0x44400000L #macrofim
+    #macro DMA_BASE (RAM_INICIO + 0x4400000L) #macrofim
     #macro DMA_TAM 0x200000L #macrofim
     // virtio-gpu: anéis e buffers de requisição e resposta
-    #macro DMA_GPU_DESC 0x44400000L #macrofim
-    #macro DMA_GPU_DISP 0x44401000L #macrofim
-    #macro DMA_GPU_USADO 0x44402000L #macrofim
-    #macro DMA_GPU_REQ 0x44403000L #macrofim
-    #macro DMA_GPU_RESP 0x44403100L #macrofim
+    #macro DMA_GPU_DESC (RAM_INICIO + 0x4400000L) #macrofim
+    #macro DMA_GPU_DISP (RAM_INICIO + 0x4401000L) #macrofim
+    #macro DMA_GPU_USADO (RAM_INICIO + 0x4402000L) #macrofim
+    #macro DMA_GPU_REQ (RAM_INICIO + 0x4403000L) #macrofim
+    #macro DMA_GPU_RESP (RAM_INICIO + 0x4403100L) #macrofim
     // virtio-input(teclado): anéis e 8 eventos de 8 bytes
-    #macro DMA_TEC_DESC 0x44404000L #macrofim
-    #macro DMA_TEC_DISP 0x44405000L #macrofim
-    #macro DMA_TEC_USADO 0x44406000L #macrofim
-    #macro DMA_TEC_EVENTOS 0x44407000L #macrofim
+    #macro DMA_TEC_DESC (RAM_INICIO + 0x4404000L) #macrofim
+    #macro DMA_TEC_DISP (RAM_INICIO + 0x4405000L) #macrofim
+    #macro DMA_TEC_USADO (RAM_INICIO + 0x4406000L) #macrofim
+    #macro DMA_TEC_EVENTOS (RAM_INICIO + 0x4407000L) #macrofim
 
     // páginas do alocador, depois do bloco do usuário
-    #macro PAGINAS_INICIO 0x46200000L #macrofim
-    #macro PAGINAS_FIM 0x48000000L #macrofim
+    #macro PAGINAS_INICIO (RAM_INICIO + 0x6200000L) #macrofim
+    #macro PAGINAS_FIM (RAM_INICIO + 0x8000000L) #macrofim
 #sefim

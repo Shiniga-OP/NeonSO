@@ -16,15 +16,16 @@
     }
 }
 
-// procura o primeiro disco da placa. nulo = não achou
-Disco* disco_procurar() {
-    #se(VIRT)
-        retorne disco_virtio_procurar();
-    #senao
-        retorne nulo;
-    #sefim
+// o disco em uso. Nulo até um controlador chamar disco_def
+estatico Disco* disco_principal;
+
+nulo disco_def(Disco* d) {
+    disco_principal = d;
 }
 
-#se(VIRT)
-    #incluir "virtio/disco_virtio.fpb"
-#sefim
+// o disco ligado. nulo = não achou
+Disco* disco_procurar() {
+    retorne disco_principal;
+}
+
+#incluir "virtio/disco_virtio.fpb"

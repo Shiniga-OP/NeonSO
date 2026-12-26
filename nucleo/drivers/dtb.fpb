@@ -1,0 +1,169 @@
+// nucleo/drivers/dtb.fpb
+// lê a device tree e preenche a lista de dispositivos
+#incluir "controlador.fpb"
+#incluir "terminal.fpb"
+#incluir "../memoria/ram.fpb"
+
+// o que os filhos de cada nível precisam pra virar endereço da CPU
+#classe DtbNiveis {
+    int[16] celulas;
+    int[16] celulas_tam;
+    // conteúdo e tamanho das faixas do nó. -1 = o nó não tem
+    longo[16] faixas;
+    longo[16] faixas_bytes;
+
+    // sobe a árvore convertendo "endereco" de um nó no "nivel". -1 = não dá pra converter
+    longo traduzir(longo endereco, int nivel) {
+        por(int p = nivel - 1; p > 0; p = p - 1) {
+            se(faixas_bytes[p] < 0) {
+                retorne -1;
+            }
+            // vazio: mesmo endereço do pai
+            se(faixas_bytes[p] > 0) {
+                int filho = celulas[p];
+                int pai = celulas[p - 1];
+                int tam = celulas_tam[p];
+                se(filho < 1 || filho > 2 || pai < 1 || pai > 2 || tam < 1 || tam > 2) {
+                    retorne -1;
+                }
+                longo passo = (filho + pai + tam) * 4;
+                longo e = faixas[p];
+                longo fim = e + faixas_bytes[p];
+                int achou = 0;
+                enquanto(achou == 0 && e + passo <= fim) {
+                    longo de = dtb_ler_celulas(e, filho);
+                    longo para = dtb_ler_celulas(e + filho * 4, pai);
+                    longo quanto = dtb_ler_celulas(e + (filho + pai) * 4, tam);
+                    se(endereco >= de && endereco - de < quanto) {
+                        endereco = endereco - de + para;
+                        achou = 1;
+                    }
+                    e = e + passo;
+                }
+                se(achou == 0) {
+                    retorne -1;
+                }
+            }
+        }
+        retorne endereco;
+    }
+
+    // registra o nó aberto no "nivel", se der pra chegar nele
+    nulo registrar(car* compativel, longo compativel_tam, longo regiao, longo regiao_tam, int nivel) {
+        se(compativel == nulo || nivel < 1) {
+            retorne;
+        }
+        int n = celulas[nivel - 1];
+        se(n < 1 || n > 2 || regiao_tam < n * 4) {
+            retorne;
+        }
+        longo base = este.traduzir(dtb_ler_celulas(regiao, n), nivel);
+        se(base == -1) {
+            retorne;
+        }
+        dispositivo_adicionar(compativel, base);
+        // o nó pode ter vários textos: guarda a lista inteira
+        dispositivo_ultimo.compativel_tam = compativel_tam;
+        // segunda região: vem depois do endereço e do tamanho da primeira
+        int m = celulas_tam[nivel - 1];
+        se(m < 1 || m > 2) {
+            retorne;
+        }
+        longo pos = (n + m) * 4;
+        se(regiao_tam < pos + n * 4) {
+            retorne;
+        }
+        longo base2 = este.traduzir(dtb_ler_celulas(regiao + pos, n), nivel);
+        se(base2 != -1) {
+            dispositivo_ultimo.base2 = base2;
+        }
+    }
+}
+
+// 0 = ok, 1 = não há DTB em "dtb"
+int dtb_ler(longo dtb) {
+    se(dtb_ler32(dtb) != 0xd00dfeedL) {
+        retorne 1;
+    }
+    longo pos = dtb + dtb_ler32(dtb + 8);
+    longo textos = dtb + dtb_ler32(dtb + 12);
+    longo limite = dtb + dtb_ler32(dtb + 4);
+    DtbNiveis* niveis = novo DtbNiveis;
+    int nivel = -1;
+
+    // propriedades do nó aberto, ainda não registrado
+    car* compativel = nulo;
+    longo compativel_tam = 0;
+    longo regiao = 0;
+    longo regiao_tam = 0;
+    int desativado = 0;
+
+    enquanto(pos < limite) {
+        longo marca = dtb_ler32(pos);
+        pos = pos + 4;
+        // 1 abre um nó, 2 fecha. As propriedades vêm antes dos filhos: o nó atual está completo
+        se(marca == 1 || marca == 2) {
+            se(desativado == 0) {
+                niveis.registrar(compativel, compativel_tam, regiao, regiao_tam, nivel);
+            }
+            compativel = nulo;
+            regiao_tam = 0;
+            desativado = 0;
+        }
+        se(marca == 1) {
+            nivel = nivel + 1;
+            se(nivel >= 16) {
+                pare;
+            }
+            // padrões da especificação
+            niveis.celulas[nivel] = 2;
+            niveis.celulas_tam[nivel] = 1;
+            niveis.faixas_bytes[nivel] = -1;
+            // pula o nome do nó, completado até múltiplo de 4
+            byte* nome_no = (byte*)pos;
+            longo n = 0;
+            enquanto(nome_no[n] != 0) {
+                n = n + 1;
+            }
+            pos = pos + ((n + 4) >> 2) * 4;
+        } senao se(marca == 2) {
+            nivel = nivel - 1;
+        } senao se(marca == 3) {
+            longo tam = dtb_ler32(pos);
+            car* nome = (car*)(textos + dtb_ler32(pos + 4));
+            longo dados = pos + 8;
+            // os nomes abaixo são os gravados na árvore
+            se(texto_igual(nome, "compatible") == 1) {
+                compativel = (car*)dados;
+                compativel_tam = tam;
+            }
+            se(texto_igual(nome, "reg") == 1) {
+                regiao = dados;
+                regiao_tam = tam;
+            }
+            se(texto_igual(nome, "#address-cells") == 1) {
+                niveis.celulas[nivel] = (int)dtb_ler32(dados);
+            }
+            se(texto_igual(nome, "#size-cells") == 1) {
+                niveis.celulas_tam[nivel] = (int)dtb_ler32(dados);
+            }
+            se(texto_igual(nome, "ranges") == 1) {
+                niveis.faixas[nivel] = dados;
+                niveis.faixas_bytes[nivel] = tam;
+            }
+            se(texto_igual(nome, "status") == 1) {
+                car* valor = (car*)dados;
+                se(valor[0] == 'd') {
+                    desativado = 1;
+                }
+            }
+            pos = dados + ((tam + 3) >> 2) * 4;
+        } senao se(marca != 4) {
+            // 9 = fim. Qualquer outro valor: árvore corrompida
+            pare;
+        }
+    }
+    mliberar((nulo*)niveis);
+    escrever_tex("[dtb]: árvore lida\n");
+    retorne 0;
+}

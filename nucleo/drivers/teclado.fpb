@@ -24,19 +24,7 @@ nulo teclado_def(Teclado* t) {
     teclado_principal = t;
 }
 
-// o teclado desta placa
-Teclado* teclado_criar() {
-    #se(VIRT)
-        retorne teclado_virtio_criar();
-    #senao
-        retorne nulo;
-    #sefim
-}
-
 int teclado_iniciar() {
-    se(teclado_principal == nulo) {
-        teclado_principal = teclado_criar();
-    }
     se(teclado_principal == nulo) {
         escrever_tex("[teclado]: sem driver para esta placa\n");
         retorne 1;
@@ -52,6 +40,4 @@ int teclado_ler_evento() {
     retorne teclado_principal.ler_evento();
 }
 
-#se(VIRT)
-    #incluir "virtio/teclado_virtio.fpb"
-#sefim
+#incluir "virtio/teclado_virtio.fpb"

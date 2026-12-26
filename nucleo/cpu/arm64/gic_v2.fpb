@@ -1,7 +1,8 @@
 // nucleo/cpu/arm64/gic_v2.fpb
-// GICv2 da máquina virt: só o controlador. O tratador da interrupção está em excecoes_arm64.fpb
+// GICv2: só o controlador. O tratador da interrupção está em excecoes_arm64.fpb
 #incluir "../../../plataforma.fpb"
 #incluir "../../drivers/terminal.fpb"
+#incluir "../../drivers/controlador.fpb"
 
 // posições em int: byte / 4
 estatico final int GICD_CTLR = 0;
@@ -11,18 +12,54 @@ estatico final int GICC_PRIORIDADE = 1;
 estatico final int GICC_RECONHECER = 3;
 estatico final int GICC_FIM = 4;
 
+// vêm da árvore. 0 = não há GICv2
+estatico longo gicd_base;
+estatico longo gicc_base;
+
 // libera a interrupção de número id
 nulo gic_ativar(int id) {
-    int* d = (int*)GICD_BASE;
+    se(gicd_base == 0) {
+        retorne;
+    }
+    int* d = (int*)gicd_base;
     d[GICD_ATIVAR + id / 32] = 1 << (id % 32);
 }
 
 nulo gic_config() {
-    int* d = (int*)GICD_BASE;
-    int* c = (int*)GICC_BASE;
+    se(gicd_base == 0) {
+        escrever_tex("[GIC]: a árvore não tem GICv2\n");
+        retorne;
+    }
+    int* d = (int*)gicd_base;
+    int* c = (int*)gicc_base;
     d[GICD_CTLR] = 1;
     // aceita todas as prioridades abaixo de 0xF0
     c[GICC_PRIORIDADE] = 0xF0;
     c[GICC_CTLR] = 1;
     escrever_tex("[GIC]: configurado\n");
+}
+
+#classe ControladorGicV2 herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne dispositivo_e(d, "arm,cortex-a15-gic") || dispositivo_e(d, "arm,gic-400");
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        se(d.base2 == 0) {
+            retorne 1;
+        }
+        // a primeira região é o distribuidor, a segunda é a interface do processador
+        gicd_base = d.base;
+        gicc_base = d.base2;
+        escrever_tex("[GIC]: encontrado em 0x");
+        escrever_hex(d.base);
+        escrever_tex("\n");
+        retorne 0;
+    }
+}
+
+nulo gic_v2_registrar() {
+    controlador_registrar(novo ControladorGicV2);
 }

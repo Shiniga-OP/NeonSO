@@ -1,0 +1,12 @@
+// nucleo/drivers/placa.fpb
+// o que existe na placa vem da árvore de dispositivos
+#incluir "../../plataforma.fpb"
+#incluir "controlador.fpb"
+#incluir "dtb.fpb"
+
+nulo placa_listar() {
+    // o bootloader deixa a árvore no começo da RAM
+    se(dtb_ler(RAM_INICIO) != 0) {
+        escrever_tex("[placa]: sem árvore de dispositivos\n");
+    }
+}
