@@ -13,7 +13,7 @@ estatico int[512] vetores;
 
 @excecao
 nulo caso_sincrona() {
-    longo ec = (#ler_reg<ESR_EL1> >> 26) & 0x3F;
+    longo ec = (#ler_reg<"esr_el1"> >> 26) & 0x3F;
     // quadro: x0 a x30 nas posições 0 a 30, ELR_EL1 na 32 e SPSR_EL1 na 33
     longo q = #ler_reg<QUADRO_EXCECAO>;
     longo* quadro = (longo*)q;
@@ -87,7 +87,7 @@ nulo excecoes_config() {
         def_entrada(base + 96, (longo)f_erro);
     }
     #instrucao<BARREIRA_DADOS>;
-    #escrever_reg<VBAR_EL1, (longo)vetores>;
+    #escrever_reg<"vbar_el1", (longo)vetores>;
     #instrucao<BARREIRA_INST>;
     escrever_tex("[EXC]: vetores de exceção configurados\n");
 }

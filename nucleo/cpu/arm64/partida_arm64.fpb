@@ -41,34 +41,36 @@ nulo mmu_partida() {
         retorne;
     }
     longo gb = atual >> 30;
-    // o 1o GB é dos dispositivos, e o da ligação não pode ter os dois mapas
-    se((dif & 0x1FFFFFL) != 0 || gb == 0 || gb == (RAM_INICIO >> 30)) {
+    // o GB da ligação não pode ter os dois mapas
+    se((dif & 0x1FFFFFL) != 0 || gb == (RAM_INICIO >> 30)) {
         escrever_tex("[partida]: endereço de carga sem suporte\n");
         enquanto(1 == 1) {
             #instrucao<ESPERAR_EVENTO>;
         }
     }
     fisico_menos_virtual = dif;
+    // tudo começa como dispositivo: não se sabe em qual GB eles estão
     por(int i = 0; i < 512; i = i + 1) {
-        partida_l1[i] = 0;
+        longo bloco = i;
+        partida_l1[i] = (bloco << 30) | 0x401L;
         partida_l2[i] = (RAM_INICIO + dif + ((longo)i << 21)) | 0x709L;
     }
-    partida_l1[0] = 0x401L;
     // identidade: o código continua rodando no instante em que a MMU liga
     partida_l1[gb] = (gb << 30) | 0x709L;
     partida_l1[RAM_INICIO >> 30] = ((longo)partida_l2) | 3L;
-    #escrever_reg<MAIR_EL1, 0xFF4400L>;
-    #escrever_reg<TCR_EL1, 0x200803519L>;
-    #escrever_reg<TTBR0_EL1, (longo)partida_l1>;
+    #escrever_reg<"mair_el1", 0xFF4400L>;
+    #escrever_reg<"tcr_el1", 0x200803519L>;
+    #escrever_reg<"ttbr0_el1", (longo)partida_l1>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
     #instrucao<LIMPAR_TLB>;
     #instrucao<LIMPAR_ICACHE>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
-    longo sctlr = #ler_reg<SCTLR_EL1>;
-    sctlr = (sctlr - (sctlr & 0x2L)) | 0x1005L;
-    #escrever_reg<SCTLR_EL1, sctlr>;
+    longo sctlr = #ler_reg<"sctlr_el1">;
+    // sem a cache de dados(bit 2): nada fica só na cache quando a MMU é desligada. O mmu_config liga depois
+    sctlr = (sctlr - (sctlr & 0x6L)) | 0x1001L;
+    #escrever_reg<"sctlr_el1", sctlr>;
     #instrucao<BARREIRA_INST>;
 }
 
@@ -83,14 +85,14 @@ nulo inicio_el1() {
 
 // desce de EL2 para EL1 e continua em "destino"
 nulo partida_descer_el1(longo destino, longo pilha_el1) {
-    #escrever_reg<SP_EL1, pilha_el1>;
-    #escrever_reg<HCR_EL2, 0x80000000L>;
+    #escrever_reg<"sp_el1", pilha_el1>;
+    #escrever_reg<"hcr_el2", 0x80000000L>;
     // libera o temporizador e o contador físicos pro EL1
-    #escrever_reg<CNTHCTL_EL2, 3L>;
+    #escrever_reg<"cnthctl_el2", 3L>;
     // contador virtual igual ao físico
-    #escrever_reg<CNTVOFF_EL2, 0L>;
-    #escrever_reg<SPSR_EL2, 453>;
-    #escrever_reg<ELR_EL2, destino>;
+    #escrever_reg<"cntvoff_el2", 0L>;
+    #escrever_reg<"spsr_el2", 453>;
+    #escrever_reg<"elr_el2", destino>;
     #instrucao<SAIR_EXCECAO>;
 }
 
@@ -100,7 +102,7 @@ nulo inicio() {
     longo dtb = #ler_reg<DTB>;
     dtb_entrada = dtb;
     #escrever_reg<SP, ((longo)pilha + PILHA_TAM)>;
-    longo el = #ler_reg<EL_ATUAL>;
+    longo el = #ler_reg<"CurrentEL">;
     // fora do endereço de ligação a MMU usada é a do EL1: desce antes de ligar
     nulo* aqui = @inicio_virtual;
     se((el >> 2) == 2 && aqui != entrada_virtual[0]) {
@@ -116,9 +118,9 @@ estatico longo partida_destino;
 // roda pelo endereço físico(mapa de identidade): desliga a MMU e as caches e entra no kernel
 @nua
 nulo partida_desligar_e_saltar() {
-    longo sctlr = #ler_reg<SCTLR_EL1>;
+    longo sctlr = #ler_reg<"sctlr_el1">;
     sctlr = sctlr - (sctlr & 0x1005L);
-    #escrever_reg<SCTLR_EL1, sctlr>;
+    #escrever_reg<"sctlr_el1", sctlr>;
     #instrucao<BARREIRA_INST>;
     nulo* kernel = @(partida_destino);
     kernel();
@@ -126,7 +128,7 @@ nulo partida_desligar_e_saltar() {
 
 // executa o kernel em "entrada", no nível dele. Em EL2 desce pra EL1 com eret, em EL1 salta direto
 nulo cpu_saltar_kernel(longo entrada, longo pilha_kernel) {
-    longo el = #ler_reg<EL_ATUAL>;
+    longo el = #ler_reg<"CurrentEL">;
     el = el >> 2;
     se(el == 1) {
         escrever_tex("[bootloader]: já é EL1\n");
@@ -142,14 +144,14 @@ nulo cpu_saltar_kernel(longo entrada, longo pilha_kernel) {
         retorne;
     }
     escrever_tex("[bootloader]: é EL2, mudando pra EL1\n");
-    #escrever_reg<SP_EL1, pilha_kernel>;
-    #escrever_reg<HCR_EL2, 0x80000000L>;
+    #escrever_reg<"sp_el1", pilha_kernel>;
+    #escrever_reg<"hcr_el2", 0x80000000L>;
     // libera o temporizador e o contador físicos pro EL1
-    #escrever_reg<CNTHCTL_EL2, 3L>;
+    #escrever_reg<"cnthctl_el2", 3L>;
     // contador virtual igual ao físico
-    #escrever_reg<CNTVOFF_EL2, 0L>;
-    #escrever_reg<SPSR_EL2, 453>;
-    #escrever_reg<ELR_EL2, entrada>;
+    #escrever_reg<"cntvoff_el2", 0L>;
+    #escrever_reg<"spsr_el2", 453>;
+    #escrever_reg<"elr_el2", entrada>;
     #instrucao<SAIR_EXCECAO>;
 }
 

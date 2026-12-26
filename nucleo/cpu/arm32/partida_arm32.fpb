@@ -41,34 +41,40 @@ nulo mmu_partida() {
         retorne;
     }
     longo gb = atual >> 30;
-    // o 1o GB é dos dispositivos, e o da ligação não pode ter os dois mapas
-    se((dif & 0x1FFFFFL) != 0 || gb == 0 || gb == (RAM_INICIO >> 30)) {
+    // o GB da ligação não pode ter os dois mapas
+    se((dif & 0x1FFFFFL) != 0 || gb == (RAM_INICIO >> 30)) {
         escrever_tex("[partida]: endereço de carga sem suporte\n");
         enquanto(1 == 1) {
             #instrucao<ESPERAR_EVENTO>;
         }
     }
     fisico_menos_virtual = dif;
+    // tudo começa como dispositivo: não se sabe em qual GB eles estão
     por(int i = 0; i < 512; i = i + 1) {
+        longo bloco = i;
         partida_l1[i] = 0;
+        se(i < 4) {
+            partida_l1[i] = (bloco << 30) | 0x401L;
+        }
         partida_l2[i] = (RAM_INICIO + dif + ((longo)i << 21)) | 0x709L;
     }
-    partida_l1[0] = 0x401L;
     // identidade: o código continua rodando no instante em que a MMU liga
     partida_l1[gb] = (gb << 30) | 0x709L;
     partida_l1[RAM_INICIO >> 30] = ((longo)partida_l2 & 0xFFFFFFFFL) | 3L;
-    #escrever_reg<MAIR_EL1, 0xFF4400L>;
-    #escrever_reg<TCR_EL1, 0x80003500L>;
-    #escrever_reg<TTBR0_EL1, (longo)partida_l1>;
+    #escrever_reg<"p15, 0, r0, c10, c2, 0", 0xFF4400L>;
+    #escrever_reg<"p15, 0, r0, c10, c2, 1", 0L>;
+    #escrever_reg<"p15, 0, r0, c2, c0, 2", 0x80003500L>;
+    #escrever_reg<"p15, 0, r0, c2, c0, 0", (longo)partida_l1>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
     #instrucao<LIMPAR_TLB>;
     #instrucao<LIMPAR_ICACHE>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
-    longo sctlr = #ler_reg<SCTLR_EL1>;
-    sctlr = (sctlr - (sctlr & 0x2L)) | 0x1005L;
-    #escrever_reg<SCTLR_EL1, sctlr>;
+    longo sctlr = #ler_reg<"p15, 0, r0, c1, c0, 0">;
+    // sem a cache de dados(bit 2): nada fica só na cache quando a MMU é desligada. O mmu_config liga depois
+    sctlr = (sctlr - (sctlr & 0x6L)) | 0x1001L;
+    #escrever_reg<"p15, 0, r0, c1, c0, 0", sctlr>;
     #instrucao<BARREIRA_INST>;
 }
 
@@ -90,9 +96,9 @@ estatico longo partida_destino;
 // roda pelo endereço físico(mapa de identidade): desliga a MMU e as caches e entra no kernel
 @nua
 nulo partida_desligar_e_saltar() {
-    longo sctlr = #ler_reg<SCTLR_EL1>;
+    longo sctlr = #ler_reg<"p15, 0, r0, c1, c0, 0">;
     sctlr = sctlr - (sctlr & 0x1005L);
-    #escrever_reg<SCTLR_EL1, sctlr>;
+    #escrever_reg<"p15, 0, r0, c1, c0, 0", sctlr>;
     #instrucao<BARREIRA_INST>;
     nulo* kernel = @(partida_destino);
     kernel();

@@ -5,19 +5,20 @@
 // mascara as interrupções e devolve o estado anterior
 // 0x1C0 = A, I e F. O bit 9 fica de fora porque no CPSR ele troca a ordem dos bytes
 longo cpu_int_travar() {
-    longo estado = #ler_reg<DAIF>;
-    #escrever_reg<DAIF, 0x1C0L>;
-    retorne estado;
+    longo cpsr = #ler_reg<"cpsr">;
+    #escrever_reg<"cpsr_cx", cpsr | 0x1C0L>;
+    retorne cpsr & 0x1C0L;
 }
 
 nulo cpu_int_destravar(longo estado) {
-    #escrever_reg<DAIF, estado>;
+    longo cpsr = #ler_reg<"cpsr">;
+    #escrever_reg<"cpsr_cx", (cpsr - (cpsr & 0x1C0L)) | (estado & 0x1C0L)>;
 }
 
 // limpa o bit I
 nulo cpu_irq_ligar() {
-    longo daif = #ler_reg<DAIF>;
-    #escrever_reg<DAIF, daif - (daif & 0x80L)>;
+    longo cpsr = #ler_reg<"cpsr">;
+    #escrever_reg<"cpsr_cx", cpsr - (cpsr & 0x80L)>;
 }
 
 // pausa o processador para sempre
@@ -28,8 +29,12 @@ nulo cpu_parar() {
 }
 
 longo cpu_nivel() {
-    longo el = #ler_reg<EL_ATUAL>;
-    retorne el >> 2;
+    // os 5 bits baixos do CPSR são o modo: 16 é usuário, 26 é hipervisor
+    longo cpsr = #ler_reg<"cpsr">;
+    longo modo = cpsr & 31L;
+    se(modo == 16L) retorne 0L;
+    se(modo == 26L) retorne 2L;
+    retorne 1L;
 }
 
 longo cpu_contador() {
@@ -39,7 +44,7 @@ longo cpu_contador() {
 
 // batidas do contador por segundo
 longo cpu_frequencia() {
-    longo f = #ler_reg<CNTFRQ_EL0>;
+    longo f = #ler_reg<"p15, 0, r0, c14, c0, 0">;
     retorne f;
 }
 
@@ -51,33 +56,33 @@ estatico final int CPU_REG_RET = 0;
 estatico final longo CPU_ESTADO_USUARIO = 0x10;
 
 longo cpu_sp_usuario() {
-    longo sp = #ler_reg<SP_EL0>;
+    longo sp = #ler_reg<"sp_usr">;
     retorne sp;
 }
 
 nulo cpu_def_sp_usuario(longo sp) {
-    #escrever_reg<SP_EL0, sp>;
+    #escrever_reg<"sp_usr", sp>;
 }
 
 // entra no código de usuário. Não volta
 nulo cpu_entrar_usuario(longo sp, longo pc, longo estado) {
     // uma interrupção no meio trocaria o retorno e o estado guardados
     cpu_int_travar();
-    #escrever_reg<SP_EL0, sp>;
-    #escrever_reg<ELR_EL1, pc>;
-    #escrever_reg<SPSR_EL1, estado>;
+    #escrever_reg<"sp_usr", sp>;
+    #escrever_reg<"elr", pc>;
+    #escrever_reg<"spsr", estado>;
     #instrucao<SAIR_EXCECAO>;
 }
 
 // estado da última falha de dados(DFSR, bits 5:0)
 longo cpu_falha_classe() {
-    longo dfsr = #ler_reg<ESR_EL1>;
+    longo dfsr = #ler_reg<"p15, 0, r0, c5, c0, 0">;
     retorne dfsr & 0x3F;
 }
 
 // endereço que causou a última falha de dados
 longo cpu_falha_endereco() {
-    longo far = #ler_reg<FAR_EL1>;
+    longo far = #ler_reg<"p15, 0, r0, c6, c0, 0">;
     retorne far;
 }
 

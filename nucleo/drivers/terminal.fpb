@@ -21,6 +21,8 @@
 
 // a UART em uso. Nula até uart_config ou uart_def
 estatico Uart* uart_principal;
+// endereço dos registradores dela, para a MMU mapear. 0 = não há
+estatico longo uart_endereco;
 
 // troca a UART por outra, de qualquer classe derivada
 nulo uart_def(Uart* u) {

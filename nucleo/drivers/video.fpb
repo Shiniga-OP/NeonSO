@@ -52,6 +52,10 @@ int att_tela() {
 }
 
 int video_iniciar() {
+    // nenhum controlador achou vídeo: usa a tela que o arranque deixou, se houver
+    se(video_principal == nulo) {
+        quadrobuffer_procurar();
+    }
     se(video_principal == nulo) {
         escrever_tex("[ERRO]: sem driver de vídeo para esta placa\n");
         retorne 1;
@@ -60,3 +64,4 @@ int video_iniciar() {
 }
 
 #incluir "virtio/video_virtio.fpb"
+#incluir "quadrobuffer.fpb"

@@ -4,7 +4,7 @@
 #incluir "../cpu.fpb"
 #incluir "mmu_arm32.fpb"
 #incluir "../arm64/gic_v2.fpb"
-#incluir "../arm64/temporizador_arm64.fpb"
+#incluir "temporizador_arm32.fpb"
 #incluir "excecoes_arm32.fpb"
 
 // vetores de exceção e MMU: primeira etapa do núcleo

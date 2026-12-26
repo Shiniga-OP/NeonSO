@@ -120,6 +120,7 @@ Uart* uart_pl011_criar() {
     se(base == 0) {
         retorne nulo;
     }
+    uart_endereco = base;
     Uart* u = novo Pl011(base);
     retorne u;
 }
@@ -138,6 +139,7 @@ estatico int uart_da_dtb;
         se(uart_da_dtb == 1) {
             retorne 1;
         }
+        uart_endereco = d.base;
         uart_def(novo Pl011(d.base));
         uart_principal.configurar();
         uart_da_dtb = 1;

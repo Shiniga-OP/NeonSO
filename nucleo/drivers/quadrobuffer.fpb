@@ -1,0 +1,210 @@
+// nucleo/drivers/quadrobuffer.fpb
+// tela que o programa de arranque deixa ligada("simple-framebuffer" na árvore).
+// o desenho continua no quadro de sempre, e att_area copia o retângulo para a tela
+#incluir "video.fpb"
+#incluir "terminal.fpb"
+#incluir "../../plataforma.fpb"
+#incluir "../memoria/ram.fpb"
+#incluir "../memoria/memoria.fpb"
+#se(CPU_ARM64)
+    #incluir "../cpu/arm64/mmu_arm64.fpb"
+#senaose(CPU_ARM32)
+    #incluir "../cpu/arm32/mmu_arm32.fpb"
+#sefim
+
+#classe Quadrobuffer herda Video {
+    // endereço físico da tela
+    longo fisico;
+    // por onde o núcleo escreve nela
+    longo destino;
+    int largura;
+    int altura;
+    // bytes de uma linha da tela
+    int passo;
+    // 2 = r5g6b5, 4 = 32 bits
+    int bytes_pixel;
+    // 1 se a tela tem o vermelho e o azul na ordem contrária
+    int trocar;
+
+    Quadrobuffer(longo f, int l, int a, int p, int b, int t) {
+        fisico = f;
+        largura = l;
+        altura = a;
+        passo = p;
+        bytes_pixel = b;
+        trocar = t;
+    }
+
+    @sobrepor
+    int iniciar() {
+        longo tam = (longo)passo * altura;
+        longo virtual = para_virtual(fisico);
+        se(virtual >= RAM_INICIO && virtual < RAM_INICIO + 0x40000000L) {
+            // dentro da RAM: tira a cache, senão a tela não vê o que foi escrito
+            mmu_sem_cache(virtual, tam);
+            destino = virtual;
+        } senao {
+            se((fisico >> 30) == (RAM_INICIO >> 30)) {
+                escrever_tex("[video]: a tela está num endereço sem suporte\n");
+                retorne 1;
+            }
+            mmu_mapear_dispositivo(fisico);
+            destino = fisico;
+        }
+        // largura par: a rolagem copia 2 pixels por vez
+        int l = largura - (largura & 1);
+        se((longo)l * altura * 4 > QUADRO_TAM) {
+            memoria_iniciar();
+            longo novo_quadro = paginas_reservar((longo)l * altura * 4);
+            se(novo_quadro == 0) {
+                escrever_tex("[video]: sem memória pro quadro\n");
+                retorne 1;
+            }
+            quadro_endereco = novo_quadro;
+        }
+        LARGURA = l;
+        ALTURA = altura;
+        BYTES_LINHA = l * 4;
+        int* tela = (int*)quadro_obter();
+        por(int i = 0; i < l * altura; i = i + 1) {
+            tela[i] = (int)0xFF000000L;
+        }
+        escrever_tex("[video]: quadrobuffer de ");
+        escrever_decimal(LARGURA);
+        escrever_tex("x");
+        escrever_decimal(ALTURA);
+        escrever_tex("\n");
+        retorne este.att_area(0, 0, LARGURA, ALTURA);
+    }
+
+    @sobrepor
+    int att_area(int x, int y, int l, int a) {
+        se(x < 0 || y < 0 || l < 0 || a < 0 || x > LARGURA - l || y > ALTURA - a) {
+            retorne 1;
+        }
+        por(int j = y; j < y + a; j++) {
+            int* origem = (int*)(quadro_obter() + (longo)j * BYTES_LINHA + (longo)x * 4);
+            longo linha = destino + (longo)j * passo + (longo)x * bytes_pixel;
+            se(bytes_pixel == 2) {
+                curto* saida16 = (curto*)linha;
+                por(int i = 0; i < l; i++) {
+                    int p = origem[i];
+                    saida16[i] = (curto)((((p >> 19) & 31) << 11) | (((p >> 10) & 63) << 5) | ((p >> 3) & 31));
+                }
+            } senao {
+                int* saida32 = (int*)linha;
+                por(int i = 0; i < l; i++) {
+                    int p = origem[i];
+                    se(trocar == 1) {
+                        p = (p & (int)0xFF00FF00L) | ((p >> 16) & 255) | ((p & 255) << 16);
+                    }
+                    saida32[i] = p;
+                }
+            }
+        }
+        retorne 0;
+    }
+}
+
+// procura a tela na árvore, em qualquer nível, e passa a usar. Sem ela, não faz nada
+nulo quadrobuffer_procurar() {
+    longo dtb = RAM_INICIO;
+    se(dtb_ler32(dtb) != 0xd00dfeedL) {
+        retorne;
+    }
+    longo pos = dtb + dtb_ler32(dtb + 8);
+    longo textos = dtb + dtb_ler32(dtb + 12);
+    longo limite = dtb + dtb_ler32(dtb + 4);
+    int nivel = -1;
+    int n = 2;
+    // o que já foi visto no nó atual
+    int achou = 0;
+    int desligado = 0;
+    longo regiao = 0;
+    int largura = 0;
+    int altura = 0;
+    int passo = 0;
+    int bytes_pixel = 0;
+    int trocar = 0;
+
+    enquanto(pos < limite) {
+        longo marca = dtb_ler32(pos);
+        pos = pos + 4;
+        se(marca == 1 || marca == 2) {
+            se(achou == 1 && desligado == 0 && regiao != 0 && largura > 1 && altura > 0 && bytes_pixel != 0 && passo >= largura * bytes_pixel) {
+                video_def(novo Quadrobuffer(dtb_ler_celulas(regiao, n), largura, altura, passo, bytes_pixel, trocar));
+                retorne;
+            }
+            achou = 0;
+            desligado = 0;
+            regiao = 0;
+            largura = 0;
+            altura = 0;
+            passo = 0;
+            bytes_pixel = 0;
+            trocar = 0;
+        }
+        se(marca == 1) {
+            nivel = nivel + 1;
+            byte* nome_no = (byte*)pos;
+            longo c = 0;
+            enquanto(nome_no[c] != 0) {
+                c = c + 1;
+            }
+            pos = pos + ((c + 4) >> 2) * 4;
+        } senao se(marca == 2) {
+            nivel = nivel - 1;
+        } senao se(marca == 3) {
+            longo tam = dtb_ler32(pos);
+            car* nome = (car*)(textos + dtb_ler32(pos + 4));
+            longo dados = pos + 8;
+            car* valor = (car*)dados;
+            se(nivel == 0 && texto_igual(nome, "#address-cells") == 1) {
+                n = (int)dtb_ler32(dados);
+            }
+            se(texto_igual(nome, "compatible") == 1) {
+                byte* lista = (byte*)dados;
+                longo i = 0;
+                enquanto(i < tam) {
+                    se(texto_igual((car*)(dados + i), "simple-framebuffer") == 1) {
+                        achou = 1;
+                    }
+                    enquanto(i < tam && lista[i] != 0) {
+                        i = i + 1;
+                    }
+                    i = i + 1;
+                }
+            }
+            se(texto_igual(nome, "status") == 1 && texto_igual(valor, "disabled") == 1) {
+                desligado = 1;
+            }
+            se(texto_igual(nome, "reg") == 1) {
+                regiao = dados;
+            }
+            se(texto_igual(nome, "width") == 1) {
+                largura = (int)dtb_ler32(dados);
+            }
+            se(texto_igual(nome, "height") == 1) {
+                altura = (int)dtb_ler32(dados);
+            }
+            se(texto_igual(nome, "stride") == 1) {
+                passo = (int)dtb_ler32(dados);
+            }
+            se(texto_igual(nome, "format") == 1) {
+                se(texto_igual(valor, "a8r8g8b8") == 1 || texto_igual(valor, "x8r8g8b8") == 1) {
+                    bytes_pixel = 4;
+                }
+                se(texto_igual(valor, "a8b8g8r8") == 1 || texto_igual(valor, "x8b8g8r8") == 1) {
+                    bytes_pixel = 4;
+                    trocar = 1;
+                }
+                se(texto_igual(valor, "r5g6b5") == 1) {
+                    bytes_pixel = 2;
+                }
+            }
+            pos = dados + ((tam + 3) >> 2) * 4;
+        } senao se(marca != 4) {
+            pare;
+        }
+    }
+}

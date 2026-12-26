@@ -19,8 +19,11 @@ nulo mmu_config() {
     por(int i = 0; i < 512; i = i + 1) {
         tabela_l1[i] = 0;
     }
-    // 0 GB: dispositivos, um bloco de 1 GB com atributo 0. Os outros entram por mmu_mapear_dispositivo
-    tabela_l1[0] = 0x401L;
+    // a UART já precisa estar no mapa. Os outros dispositivos entram por mmu_mapear_dispositivo
+    longo gb_uart = uart_endereco >> 30;
+    se(uart_endereco != 0 && gb_uart < 512) {
+        tabela_l1[gb_uart] = (gb_uart << 30) | 0x401L;
+    }
     // o GB da RAM aponta para a tabela L2 com blocos de 2 MB
     tabela_l1[RAM_GB] = para_fisico((longo)tabela_l2) | 3L;
     // do quadro de vídeo até o fim da região de DMA: sem cache(atributo 1)
@@ -39,10 +42,10 @@ nulo mmu_config() {
             tabela_l2[i] = ender | 0x709L;
         }
     }
-    #escrever_reg<MAIR_EL1, 0xFF4400L>;
+    #escrever_reg<"mair_el1", 0xFF4400L>;
     // T0SZ=25(39 bits), tabelas com cache(IRGN0, ORGN0, SH0), granularidade 4 KB, TTBR1 desligado, PA de 40 bits
-    #escrever_reg<TCR_EL1, 0x200803519L>;
-    #escrever_reg<TTBR0_EL1, para_fisico((longo)tabela_l1)>;
+    #escrever_reg<"tcr_el1", 0x200803519L>;
+    #escrever_reg<"ttbr0_el1", para_fisico((longo)tabela_l1)>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
     #instrucao<LIMPAR_TLB>;
@@ -50,16 +53,16 @@ nulo mmu_config() {
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
     // liga a MMU(bit 0), a cache de dados(bit 2) e a de instruções(bit 12), com alinhamento desligado(bit 1)
-    longo sctlr = #ler_reg<SCTLR_EL1>;
+    longo sctlr = #ler_reg<"sctlr_el1">;
     sctlr = (sctlr - (sctlr & 0x2L)) | 0x1005L;
-    #escrever_reg<SCTLR_EL1, sctlr>;
+    #escrever_reg<"sctlr_el1", sctlr>;
     #instrucao<BARREIRA_INST>;
     escrever_tex("[MMU]: ligada (identidade, RAM com cache, DMA sem cache)\n");
 }
 
 nulo mmu_trocar_tabela(longo tabela) {
     #instrucao<BARREIRA_DADOS>;
-    #escrever_reg<TTBR0_EL1, para_fisico(tabela)>;
+    #escrever_reg<"ttbr0_el1", para_fisico(tabela)>;
     #instrucao<BARREIRA_INST>;
     #instrucao<LIMPAR_TLB>;
     #instrucao<BARREIRA_DADOS>;
@@ -68,6 +71,10 @@ nulo mmu_trocar_tabela(longo tabela) {
 
 // mapeia como dispositivo o bloco de 1 GB do endereço, se ainda não há nada nele
 nulo mmu_mapear_dispositivo(longo endereco) {
+    // 0 = o dispositivo não tem essa região
+    se(endereco == 0) {
+        retorne;
+    }
     longo i = endereco >> 30;
     se(i < 0 || i >= 512) {
         retorne;
@@ -76,6 +83,17 @@ nulo mmu_mapear_dispositivo(longo endereco) {
         retorne;
     }
     tabela_l1[i] = (i << 30) | 0x401L;
+    mmu_trocar_tabela((longo)tabela_l1);
+}
+
+// tira a cache dos blocos de 2 MB que cobrem uma região da RAM(atributo 1)
+nulo mmu_sem_cache(longo endereco, longo tam) {
+    longo i = (endereco - RAM_INICIO) >> 21;
+    longo fim = (endereco + tam - 1 - RAM_INICIO) >> 21;
+    enquanto(i <= fim && i < 512) {
+        tabela_l2[i] = (tabela_l2[i] - (tabela_l2[i] & 0x1CL)) | 0x4L;
+        i = i + 1;
+    }
     mmu_trocar_tabela((longo)tabela_l1);
 }
 

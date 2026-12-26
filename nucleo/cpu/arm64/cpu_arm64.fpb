@@ -11,19 +11,19 @@ estatico final longo CPU_ESTADO_USUARIO = 0;
 
 // mascara todas as interrupções e devolve o estado anterior
 longo cpu_int_travar() {
-    longo estado = #ler_reg<DAIF>;
-    #escrever_reg<DAIF, 0x3C0L>;
+    longo estado = #ler_reg<"daif">;
+    #escrever_reg<"daif", 0x3C0L>;
     retorne estado;
 }
 
 nulo cpu_int_destravar(longo estado) {
-    #escrever_reg<DAIF, estado>;
+    #escrever_reg<"daif", estado>;
 }
 
 // limpa o bit I do DAIF
 nulo cpu_irq_ligar() {
-    longo daif = #ler_reg<DAIF>;
-    #escrever_reg<DAIF, daif - (daif & 0x80L)>;
+    longo daif = #ler_reg<"daif">;
+    #escrever_reg<"daif", daif - (daif & 0x80L)>;
 }
 
 // pausa o processador para sempre
@@ -35,7 +35,7 @@ nulo cpu_parar() {
 
 // nível de privilégio atual(0 a 3)
 longo cpu_nivel() {
-    longo el = #ler_reg<EL_ATUAL>;
+    longo el = #ler_reg<"CurrentEL">;
     retorne el >> 2;
 }
 
@@ -46,19 +46,19 @@ longo cpu_contador() {
 
 // batidas do contador por segundo
 longo cpu_frequencia() {
-    longo f = #ler_reg<CNTFRQ_EL0>;
+    longo f = #ler_reg<"cntfrq_el0">;
     retorne f;
 }
 
 // classe da última falha(EC = ESR_EL1[31:26])
 longo cpu_falha_classe() {
-    longo esr = #ler_reg<ESR_EL1>;
+    longo esr = #ler_reg<"esr_el1">;
     retorne (esr >> 26) & 0x3F;
 }
 
 // endereço que causou a última falha
 longo cpu_falha_endereco() {
-    longo far = #ler_reg<FAR_EL1>;
+    longo far = #ler_reg<"far_el1">;
     retorne far;
 }
 
@@ -71,19 +71,19 @@ nulo cpu_sincronizar_codigo() {
 }
 
 longo cpu_sp_usuario() {
-    longo sp = #ler_reg<SP_EL0>;
+    longo sp = #ler_reg<"sp_el0">;
     retorne sp;
 }
 
 nulo cpu_def_sp_usuario(longo sp) {
-    #escrever_reg<SP_EL0, sp>;
+    #escrever_reg<"sp_el0", sp>;
 }
 
 // entra no código de usuário. Não volta
 nulo cpu_entrar_usuario(longo sp, longo pc, longo estado) {
-    #escrever_reg<SP_EL0, sp>;
-    #escrever_reg<ELR_EL1, pc>;
-    #escrever_reg<SPSR_EL1, estado>;
+    #escrever_reg<"sp_el0", sp>;
+    #escrever_reg<"elr_el1", pc>;
+    #escrever_reg<"spsr_el1", estado>;
     #instrucao<SAIR_EXCECAO>;
 }
 

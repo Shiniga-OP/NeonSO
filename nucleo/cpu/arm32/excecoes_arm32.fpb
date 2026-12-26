@@ -5,7 +5,7 @@
 #incluir "../../drivers/terminal.fpb"
 // GICv2 e temporizador genérico são os mesmos do ARM64
 #incluir "../arm64/gic_v2.fpb"
-#incluir "../arm64/temporizador_arm64.fpb"
+#incluir "temporizador_arm32.fpb"
 #incluir "mmu_arm32.fpb"
 #incluir "../../chamadas/chamadas.fpb"
 #incluir "../../chamadas/chamadas_usuario.fpb"
@@ -124,7 +124,7 @@ nulo excecoes_config() {
     def_vetor(6, (longo)irq);
     def_vetor(7, (longo)inesperado);
     cpu_sincronizar_codigo();
-    #escrever_reg<VBAR_EL1, (longo)vetores>;
+    #escrever_reg<"p15, 0, r0, c12, c0, 0", (longo)vetores>;
     #instrucao<BARREIRA_INST>;
     escrever_tex("[EXC]: vetores de exceção configurados\n");
 }

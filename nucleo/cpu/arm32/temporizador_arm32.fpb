@@ -1,0 +1,24 @@
+// nucleo/cpu/arm32/temporizador_arm32.fpb
+// temporizador virtual do ARM
+#incluir "../../drivers/terminal.fpb"
+#incluir "../arm64/gic_v2.fpb"
+estatico final int TEMPORIZADOR_ID = 27;
+
+estatico longo temporizador_intervalo;
+estatico longo temporizador_batidas;
+
+nulo temporizador_config() {
+    // 100 batidas por segundo: é a fatia de tempo de cada processo
+    temporizador_intervalo = #ler_reg<"p15, 0, r0, c14, c0, 0"> / 100;
+    temporizador_batidas = 0;
+    #escrever_reg<"p15, 0, r0, c14, c3, 0", temporizador_intervalo>;
+    #escrever_reg<"p15, 0, r0, c14, c3, 1", 1L>;
+    gic_ativar(TEMPORIZADOR_ID);
+    escrever_tex("[temporizador]: configurado\n");
+}
+
+nulo temporizador_tratar() {
+    // rearmar também baixa o sinal da interrupção
+    #escrever_reg<"p15, 0, r0, c14, c3, 0", temporizador_intervalo>;
+    temporizador_batidas++;
+}

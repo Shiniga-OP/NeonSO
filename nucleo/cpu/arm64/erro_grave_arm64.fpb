@@ -81,7 +81,7 @@ nulo escrever_classe(longo ec) {
 }
 
 nulo fatal(car* tipo) {
-    longo esr = #ler_reg<ESR_EL1>;
+    longo esr = #ler_reg<"esr_el1">;
     longo ec = (esr >> 26) & 0x3F;
     escrever_tex("\n======================================\n");
     escrever_tex("  !! ERRO GRAVE NO SISTEMA !!\n");
@@ -105,12 +105,12 @@ nulo fatal(car* tipo) {
             }
         }
         escrever_tex("\nEndereço: 0x");
-        escrever_hex(#ler_reg<FAR_EL1>);
+        escrever_hex(#ler_reg<"far_el1">);
     }
     escrever_tex("\nInstrução: 0x");
-    escrever_hex(#ler_reg<ELR_EL1>);
+    escrever_hex(#ler_reg<"elr_el1">);
     escrever_tex("\nEstado: 0x");
-    escrever_hex(#ler_reg<SPSR_EL1>);
+    escrever_hex(#ler_reg<"spsr_el1">);
     escrever_tex("\nSistema travado\n");
     enquanto(1 == 1) {
         #instrucao<ESPERAR_EVENTO>;
