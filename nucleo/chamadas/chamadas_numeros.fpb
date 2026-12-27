@@ -3,7 +3,7 @@
 // no ARM64: número em x8, argumentos em x0 a x5, retorno em x0. Erros voltam como o código negativo
 #incluir "../../plataforma.fpb"
 
-#se(CPU_ARM32)
+#se(__ARM32__)
     // números do Linux ARM de 32 bits: número em r7, argumentos em r0 a r5
     #macro CHAMADA_LER 3 #macrofim
     #macro CHAMADA_ESCREVER 4 #macrofim

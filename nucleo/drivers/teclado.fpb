@@ -17,11 +17,28 @@
     }
 }
 
+// o @sobrepor daqui dá tabela de métodos à Teclado: sem ela o módulo não é chamado
+#classe TecladoNulo herda Teclado {
+    @sobrepor
+    int iniciar() {
+        retorne 1;
+    }
+
+    @sobrepor
+    int ler_evento() {
+        retorne -1;
+    }
+}
+
 // o teclado em uso. Nulo até teclado_iniciar ou teclado_def
 estatico Teclado* teclado_principal;
 
 nulo teclado_def(Teclado* t) {
     teclado_principal = t;
+}
+
+Teclado* teclado_procurar() {
+    retorne teclado_principal;
 }
 
 int teclado_iniciar() {
@@ -40,4 +57,3 @@ int teclado_ler_evento() {
     retorne teclado_principal.ler_evento();
 }
 
-#incluir "virtio/teclado_virtio.fpb"

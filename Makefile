@@ -26,6 +26,10 @@ BIBLIS_NE=
 PROGRAMAS_NE=
 FPB_AS=fpb-as
 FPB_LD=fpb-ld
+# módulos do kernel em nucleo/drivers/virtio/nome.fpb, só em ARM64
+ifeq ($(filter qemu32,$(MAKECMDGOALS)),)
+MODULOS=teclado_virtio.ne video_virtio.ne
+endif
 NE=$(BIBLIS_NE:%=%.ne) $(PROGRAMAS_NE:%=%.ne)
 
 include $(wildcard boot/familias/*/familia.mk)
@@ -42,7 +46,7 @@ bootloader.bin: bootloader.elf
 
 kernel.elf: $(FONTES)
 	$(FPBC) nucleo/kernel.fpb --alvo $(ALVO) -base $(BASE_KERNEL) $(OTIMIZACAO) -s $@
-	@echo "entrada do kernel(tem que ser $(BASE_KERNEL)):" `od -A n -t x4 -j 24 -N 4 $@`
+	@echo "entrada do kernel:" `od -A n -t x4 -j 24 -N 4 $@`
 
 kernel.corpo: kernel.elf
 	$(OBJCOPY) -O binary $(ZERAR_BSS) $< $@
@@ -52,7 +56,8 @@ kernel.bin: kernel.corpo
 	tam=$$(( $$(stat -c%s kernel.corpo) + 32 )); \
 	printf 'NE\000\001' > $@; \
 	for i in 0 8 16 24; do printf "\\$$(printf %03o $$(( (tam >> i) & 255 )))" >> $@; done; \
-	for i in 0 8 16 24 32 40 48 56; do printf "\\$$(printf %03o $$(( ($(BASE_KERNEL) >> i) & 255 )))" >> $@; done; \
+	ent=0x$$(od -A n -t x4 -j 24 -N 4 kernel.elf | tr -d ' '); \
+	for i in 0 8 16 24 32 40 48 56; do printf "\\$$(printf %03o $$(( (ent >> i) & 255 )))" >> $@; done; \
 	printf '\001\000\000\000' >> $@; \
 	head -c 12 /dev/zero >> $@; \
 	cat kernel.corpo >> $@
@@ -88,6 +93,10 @@ a=$(2).asm; test -f $$a || a=$(1:.fpb=.asm); $(FPB_AS) $$a -s $(2).o
 rm -f $(2).tmp
 endef
 
+$(MODULOS): %.ne: nucleo/drivers/virtio/%.fpb $(FONTES)
+	$(call montar,$<,$*)
+	$(FPB_LD) -ne -so $*.o -s $@
+
 $(BIBLIS_NE:%=%.ne): %.ne: sistema/biblis/%.fpb $(FONTES)
 	$(call montar,$<,$*)
 	$(FPB_LD) -ne -so $*.o -s $@
@@ -105,16 +114,23 @@ programas.tar: $(PROGRAMAS:%=%.bin) $(NE)
 	for p in $(NE); do cp $$p raiz/$$p; done
 	tar --format=ustar -cf $@ -C raiz $(PROGRAMAS) $(NE)
 
-disco.img: bootloader.bin kernel.bin programas.tar
+# módulos do kernel, lidos pelo bootloader. -T /dev/null: tar vazio se não há nenhum
+modulos.tar: $(MODULOS)
+	tar --format=ustar -cf $@ $(or $(MODULOS),-T /dev/null)
+
+disco.img: bootloader.bin kernel.bin programas.tar modulos.tar
 	@echo "=== criando disco ==="
 	@echo "Tamanho do bootloader:" `stat -c%s bootloader.bin` "bytes"
 	@echo "Tamanho do kernel:" `stat -c%s kernel.bin` "bytes"
 	@test `stat -c%s bootloader.bin` -le 262144 || { echo "bootloader passou do setor 512"; exit 1; }
-	@test `stat -c%s kernel.bin` -le 524288 || { echo "kernel passou do setor 1536"; exit 1; }
-	dd if=/dev/zero of=$@ bs=512 count=4096 2>/dev/null
+	dd if=/dev/zero of=$@ bs=512 count=5120 2>/dev/null
 	dd if=bootloader.bin of=$@ bs=512 conv=notrunc 2>/dev/null
 	dd if=kernel.bin of=$@ bs=512 seek=512 conv=notrunc 2>/dev/null
-	dd if=programas.tar of=$@ bs=512 seek=1536 conv=notrunc 2>/dev/null
+	mod=$$(( 512 + ($$(stat -c%s kernel.bin) + 511) / 512 )); \
+	prog=$$(( mod + $$(stat -c%s modulos.tar) / 512 )); \
+	test $$(( prog + $$(stat -c%s programas.tar) / 512 )) -le 5120 || { echo "o disco ficou pequeno"; exit 1; }; \
+	dd if=modulos.tar of=$@ bs=512 seek=$$mod conv=notrunc 2>/dev/null; \
+	dd if=programas.tar of=$@ bs=512 seek=$$prog conv=notrunc 2>/dev/null
 	@echo "Disco criado. Verificando setor 512:"
 	@dd if=disco.img bs=512 skip=512 count=1 2>/dev/null | od -x | head -3
 
@@ -123,7 +139,8 @@ limpar:
 		kernel.elf kernel.corpo kernel.bin \
 		$(PROGRAMAS:%=%.elf) $(PROGRAMAS:%=%.corpo) $(PROGRAMAS:%=%.bin) \
 		$(NE) $(BIBLIS_NE:%=%.o) $(PROGRAMAS_NE:%=%.o) $(BIBLIS_NE:%=%.asm) $(PROGRAMAS_NE:%=%.asm) \
-		programas.tar disco.img alto.dtb
+		programas.tar modulos.tar disco.img alto.dtb \
+		$(MODULOS) $(MODULOS:.ne=.o) $(MODULOS:.ne=.asm) $(MODULOS:%.ne=nucleo/drivers/virtio/%.asm)
 	rm -rf raiz
 
 QEMU_COMUM= \

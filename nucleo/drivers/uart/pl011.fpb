@@ -15,6 +15,11 @@
     }
 
     @sobrepor
+    nulo def_base(longo b) {
+        base = b;
+    }
+
+    @sobrepor
     nulo configurar() {
         int* r = (int*)base;
         r[REG_CR] = 0x301;
@@ -114,14 +119,14 @@ longo pl011_procurar(longo dtb) {
     retorne 0;
 }
 
-// a UART descrita na árvore, que fica no começo da RAM. Nula = não há PL011
+// a UART descrita na árvore, Nula = não há PL011
 Uart* uart_pl011_criar() {
-    longo base = pl011_procurar(RAM_INICIO);
+    longo base = pl011_procurar(dtb_obter());
     se(base == 0) {
         retorne nulo;
     }
     uart_endereco = base;
-    Uart* u = novo Pl011(base);
+    Uart* u = novo Pl011(partida_dispositivo(base));
     retorne u;
 }
 
@@ -140,7 +145,7 @@ estatico int uart_da_dtb;
             retorne 1;
         }
         uart_endereco = d.base;
-        uart_def(novo Pl011(d.base));
+        uart_def(novo Pl011(partida_dispositivo(d.base)));
         uart_principal.configurar();
         uart_da_dtb = 1;
         retorne 0;

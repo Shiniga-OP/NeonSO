@@ -134,8 +134,32 @@ nulo cpu_repetir_chamada(longo* q) {
     cpu_def_pc(q, cpu_pc(q) - 4);
 }
 
-// depois de escrever código na memória: cache de instruções limpa
+// o código escrito pode estar só na cache de dados, que a busca de instruções não enxerga:
+// manda as linhas da cache de dados L1 para a L2, por conjunto e via
+nulo cpu_limpar_cache_dados() {
+    // CSSELR = 0: cache de dados L1
+    #escrever_reg<"p15, 2, r0, c0, c0, 0", 0L>;
+    #instrucao<BARREIRA_INST>;
+    longo ccsidr = #ler_reg<"p15, 1, r0, c0, c0, 0">;
+    longo linha = (ccsidr & 7) + 4;
+    longo vias = ((ccsidr >> 3) & 0x3FF) + 1;
+    longo conjuntos = ((ccsidr >> 13) & 0x7FFF) + 1;
+    longo pos_via = 32;
+    por(longo n = 1; n < vias; n = n << 1) {
+        pos_via = pos_via - 1;
+    }
+    #instrucao<BARREIRA_DADOS>;
+    por(longo via = 0; via < vias; via++) {
+        por(longo conjunto = 0; conjunto < conjuntos; conjunto++) {
+            longo valor = ((via << pos_via) | (conjunto << linha)) & 0xFFFFFFFFL;
+            #escrever_reg<"p15, 0, r0, c7, c10, 2", valor>;
+        }
+    }
+}
+
+// depois de escrever código na memória: cache de dados e de instruções em dia
 nulo cpu_sincronizar_codigo() {
+    cpu_limpar_cache_dados();
     #instrucao<BARREIRA_DADOS>;
     #instrucao<LIMPAR_ICACHE>;
     #instrucao<BARREIRA_DADOS>;

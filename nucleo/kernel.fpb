@@ -14,6 +14,24 @@
 #incluir "chamadas/chamadas_usuario.fpb"
 #incluir "memoria/paginas.fpb"
 #incluir "memoria/memoria.fpb"
+#incluir "drivers/modulos.fpb"
+#incluir "drivers/i2c.fpb"
+#incluir "drivers/allwinner/toque_sunxi.fpb"
+#incluir "drivers/toque/teclado_toque.fpb"
+
+// para placa sem UART: o que iria para ela aparece no console da tela
+#classe UartTela herda Uart {
+    @sobrepor
+    nulo escrever(car c) {
+        se(c == 13) {
+            retorne;
+        }
+        con_saida(c);
+        se(c == 10) {
+            con_atualizar();
+        }
+    }
+}
 
 // avisa na UART e para o processador
 nulo kernel_parar(car* motivo) {
@@ -34,7 +52,7 @@ nulo ram_conferir() {
     escrever_tex(", ");
     escrever_decimal(ram_tam >> 20);
     escrever_tex(" MB\n");
-    se(ram_inicio != RAM_INICIO || ram_inicio + ram_tam < PAGINAS_FIM) {
+    se(ram_inicio != RAM_INICIO || ram_inicio + ram_tam <= USUARIO_INICIO + USUARIO_TAM) {
         kernel_parar("a RAM não comporta o mapa de memória");
     }
 }
@@ -44,20 +62,26 @@ nulo drivers_iniciar() {
     gic_v2_registrar();
     uart_pl011_registrar();
     disco_virtio_registrar();
-    video_virtio_registrar();
-    teclado_virtio_registrar();
+    disco_sunxi_registrar();
+    i2c_sunxi_registrar();
     placa_listar();
-    // a MMU só conhece o primeiro GB: mapeia o resto antes de tocar nos dispositivos
+    // daqui em diante os drivers usam o endereço da janela, não o físico
+    sunxi_ccu = mmu_mapear_dispositivo(sunxi_ccu);
     Dispositivo* d = dispositivos;
     enquanto(d != nulo) {
-        mmu_mapear_dispositivo(d.base);
-        mmu_mapear_dispositivo(d.base2);
+        d.base = mmu_mapear_dispositivo(d.base);
+        d.base2 = mmu_mapear_dispositivo(d.base2);
         d = d.prox;
     }
+    controladores_ligar();
+    // liga os módulos que o bootloader trouxe e o que sobrou
+    modulos_carregar();
     controladores_ligar();
 }
 
 nulo principal() {
+    // o bootloader passa o endereço da árvore no registrador
+    dtb_def(dtb_entrada);
     uart_config();
     escrever_tex("[Kernel]: Neon 0.0.3\n");
     escrever_tex("[Kernel]: executando no nível ");
@@ -68,8 +92,15 @@ nulo principal() {
     ram_conferir();
     video_iniciar();
     con_iniciar();
+    se(uart_principal == nulo) {
+        uart_def(novo UartTela);
+    }
+    escrever_tex("[Kernel]: Neon 0.0.3 no ar\n");
+    toque_sunxi_registrar();
+    teclado_toque_registrar();
     teclado_iniciar();
     cpu_config_interrupcoes();
+    toque_id();
     // o NC é o primeiro processo: só volta aqui se não puder rodar
     usuario_executar();
     kernel_parar("o NC não foi iniciado");

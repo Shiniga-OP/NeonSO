@@ -6,10 +6,10 @@
 #incluir "../../plataforma.fpb"
 #incluir "../memoria/ram.fpb"
 #incluir "../memoria/memoria.fpb"
-#se(CPU_ARM64)
-    #incluir "../cpu/arm64/mmu_arm64.fpb"
-#senaose(CPU_ARM32)
+#se(__ARM32__)
     #incluir "../cpu/arm32/mmu_arm32.fpb"
+#senao
+    #incluir "../cpu/arm64/mmu_arm64.fpb"
 #sefim
 
 #classe Quadrobuffer herda Video {
@@ -53,18 +53,12 @@
         }
         // largura par: a rolagem copia 2 pixels por vez
         int l = largura - (largura & 1);
-        se((longo)l * altura * 4 > QUADRO_TAM) {
-            memoria_iniciar();
-            longo novo_quadro = paginas_reservar((longo)l * altura * 4);
-            se(novo_quadro == 0) {
-                escrever_tex("[video]: sem memória pro quadro\n");
-                retorne 1;
-            }
-            quadro_endereco = novo_quadro;
-        }
         LARGURA = l;
         ALTURA = altura;
         BYTES_LINHA = l * 4;
+        se(quadro_criar() != 0) {
+            retorne 1;
+        }
         int* tela = (int*)quadro_obter();
         por(int i = 0; i < l * altura; i = i + 1) {
             tela[i] = (int)0xFF000000L;
@@ -108,7 +102,7 @@
 
 // procura a tela na árvore, em qualquer nível, e passa a usar. Sem ela, não faz nada
 nulo quadrobuffer_procurar() {
-    longo dtb = RAM_INICIO;
+    longo dtb = dtb_obter();
     se(dtb_ler32(dtb) != 0xd00dfeedL) {
         retorne;
     }

@@ -6,7 +6,6 @@
 // área do mapear dentro do bloco, a partir do começo dele. Também é o tamanho máximo de um programa
 #macro AREA_INICIO 0x100000L #macrofim
 #macro AREA_FIM 0x180000L #macrofim
-#macro PROGRAMA_SETOR 1536L #macrofim
 // onde o kernel começa no disco: antes dele ficam 256 KB pro bootloader
 #macro KERNEL_SETOR 512L #macrofim
 
@@ -17,46 +16,13 @@
 // onde começam os textos na página: argc + argv(ARGS_MAX + 1 ponteiros), 8 bytes cada
 #macro ARGS_TEXTOS 272L #macrofim
 
-// máquina virt do QEMU. Trocar de placa é trocar este macro
-#macro VIRT 1 #macrofim
-// processador da placa
-#se(__ARM32__)
-    #macro CPU_ARM32 1 #macrofim
-#senao
-    #macro CPU_ARM64 1 #macrofim
-#sefim
 
-#se(VIRT)
-    // os endereços dos dispositivos vêm da árvore
-    // RAM
-    // alinhado em 1 GB. Mudando aqui, mude o RAM_BASE do Makefile
-    #macro RAM_INICIO 0x40000000L #macrofim
-    #macro KERNEL_INICIO (RAM_INICIO + 0x200000L) #macrofim
-    // pixels em BGRA de 32 bits, lidos como 0xAARRGGBB. Reserva de 4 MB
-    #macro QUADRO (RAM_INICIO + 0x4000000L) #macrofim
-    #macro QUADRO_TAM 0x400000L #macrofim
-    // onde o programa de usuário vê um quadro maior que QUADRO_TAM. Não há RAM neste endereço
-    #macro QUADRO_GRANDE (RAM_INICIO + 0x3C000000L) #macrofim
-    #macro HEAP_INICIO (RAM_INICIO + 0x5000000L) #macrofim
-    #macro HEAP_TAM 0x1000000L #macrofim
-    
-    // região de 2 MB sem cache, compartilhada com os dispositivos
-    // fica logo depois do quadro de vídeo
-    #macro DMA_BASE (RAM_INICIO + 0x4400000L) #macrofim
-    #macro DMA_TAM 0x200000L #macrofim
-    // virtio-gpu: anéis e buffers de requisição e resposta
-    #macro DMA_GPU_DESC (RAM_INICIO + 0x4400000L) #macrofim
-    #macro DMA_GPU_DISP (RAM_INICIO + 0x4401000L) #macrofim
-    #macro DMA_GPU_USADO (RAM_INICIO + 0x4402000L) #macrofim
-    #macro DMA_GPU_REQ (RAM_INICIO + 0x4403000L) #macrofim
-    #macro DMA_GPU_RESP (RAM_INICIO + 0x4403100L) #macrofim
-    // virtio-input(teclado): anéis e 8 eventos de 8 bytes
-    #macro DMA_TEC_DESC (RAM_INICIO + 0x4404000L) #macrofim
-    #macro DMA_TEC_DISP (RAM_INICIO + 0x4405000L) #macrofim
-    #macro DMA_TEC_USADO (RAM_INICIO + 0x4406000L) #macrofim
-    #macro DMA_TEC_EVENTOS (RAM_INICIO + 0x4407000L) #macrofim
-
-    // páginas do alocador, depois do bloco do usuário
-    #macro PAGINAS_INICIO (RAM_INICIO + 0x6200000L) #macrofim
-    #macro PAGINAS_FIM (RAM_INICIO + 0x8000000L) #macrofim
-#sefim
+// os endereços dos dispositivos vêm da árvore
+// RAM
+// alinhado em 1 GB. Mudando aqui, mude o RAM_BASE do Makefile
+#macro RAM_INICIO 0x40000000L #macrofim
+// janela virtual dos dispositivos, 1 GB
+#macro DISP_INICIO 0x80000000L #macrofim
+#macro KERNEL_INICIO (RAM_INICIO + 0x200000L) #macrofim
+// onde o programa de usuário vê o quadro de vídeo. Não há RAM neste endereço
+#macro QUADRO_GRANDE (RAM_INICIO + 0x3C000000L) #macrofim

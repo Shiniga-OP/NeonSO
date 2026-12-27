@@ -1,0 +1,49 @@
+/dts-v1/;
+
+// Multilaser M7S(Allwinner A33): o mínimo que o kernel lê
+/ {
+    #address-cells = <1>;
+    #size-cells = <1>;
+
+    memory@40000000 {
+        device_type = "memory";
+        reg = <0x40000000 0x20000000>;
+    };
+
+    gic@1c81000 {
+        compatible = "arm,cortex-a15-gic";
+        reg = <0x01c81000 0x1000>, <0x01c82000 0x2000>;
+    };
+
+    mmc@1c0f000 {
+        compatible = "allwinner,sun7i-a20-mmc";
+        reg = <0x01c0f000 0x1000>;
+    };
+
+    i2c@1c2ac00 {
+        compatible = "allwinner,sun6i-a31-i2c";
+        reg = <0x01c2ac00 0x400>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        // toque GSL1680: endereço no I2C e pino PH que liga o chip
+        touchscreen@40 {
+            compatible = "silead,gsl1680";
+            reg = <0x40>;
+            pino-ph = <1>;
+            touchscreen-size-x = <960>;
+            inverter-x = <0>;
+            inverter-y = <1>;
+            ajuste-y = <48>;
+        };
+    };
+
+    framebuffer@41000000 {
+        compatible = "simple-framebuffer";
+        reg = <0x41000000 0x177000>;
+        width = <800>;
+        height = <480>;
+        stride = <3200>;
+        format = "x8r8g8b8";
+    };
+};

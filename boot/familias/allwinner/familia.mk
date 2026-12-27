@@ -15,5 +15,9 @@ allwinner.bin: $(shell find boot -name '*.fpb')
 gravar ler: %: %.fpb cartao.fpb
 	$(FPBC) $< --alvo arm64-android $(OTIMIZACAO) -s $@
 
+# árvore de dispositivos do tablet
+neon.dtb: boot/familias/allwinner/neon.dts
+	dtc -I dts -O dtb -o $@ $<
+
 # esta regra não vira o alvo padrão do "make"
 .DEFAULT_GOAL :=

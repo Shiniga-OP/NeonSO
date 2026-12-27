@@ -1,0 +1,217 @@
+// nucleo/drivers/allwinner/disco_sunxi.fpb
+// microSD no MMC0 do Allwinner: 1 bit, sem DMA, só leitura
+#incluir "../../../plataforma.fpb"
+#incluir "../disco.fpb"
+#incluir "../controlador.fpb"
+#incluir "../terminal.fpb"
+#incluir "../../cpu/cpu.fpb"
+
+// bloco do relógio(CCU) e dos pinos(PIO). O kernel troca pelo endereço da janela
+estatico longo sunxi_ccu = 0x01C20000L;
+
+#classe DiscoSunxi herda Disco {
+    longo base;
+    // 0 = cartão endereçado em bytes, 1 = em setores, -1 = não iniciado
+    int alta;
+
+    DiscoSunxi(longo b) {
+        base = b;
+        alta = -1;
+    }
+
+    longo ler(longo endereco) {
+        int* reg = (int*)endereco;
+        retorne (longo)reg[0] & 0xFFFFFFFFL;
+    }
+
+    nulo escrever(longo endereco, longo valor) {
+        int* reg = (int*)endereco;
+        reg[0] = (int)valor;
+    }
+
+    // apaga os bits de "limpar" e liga os de "def"
+    nulo trocar(longo endereco, longo limpar, longo def) {
+        escrever(endereco, (ler(endereco) & (limpar ^ 0xFFFFFFFFL)) | def);
+    }
+
+    nulo esperar_us(longo us) {
+        longo fim = cpu_contador() + cpu_frequencia() * us / 1000000;
+        enquanto(cpu_contador() < fim) {
+        }
+    }
+
+    // espera os bits ficarem zerados. 0 = ok
+    int livre(longo pos, longo bits) {
+        longo fim = cpu_contador() + cpu_frequencia();
+        enquanto((ler(base + pos) & bits) != 0) {
+            se(cpu_contador() > fim) {
+                retorne 1;
+            }
+        }
+        retorne 0;
+    }
+
+    // espera o aviso em RINT. 0 = ok
+    int aviso(longo bit) {
+        longo fim = cpu_contador() + cpu_frequencia();
+        enquanto(cpu_contador() < fim) {
+            longo v = ler(base + 0x38);
+            se((v & 0xBFC2L) != 0) {
+                retorne 1;
+            }
+            se((v & bit) != 0) {
+                retorne 0;
+            }
+        }
+        retorne 1;
+    }
+
+    int comando(longo numero, longo opcoes, longo arg) {
+        escrever(base + 0x38, 0xFFFFFFFFL);
+        escrever(base + 0x1C, arg);
+        escrever(base + 0x18, 0x80000000L | opcoes | numero);
+        retorne aviso(0x4L);
+    }
+
+    // relógio de 400 kHz, pinos e reset. 0 = ok
+    int iniciar_controlador() {
+        // PF0 a PF5 no cartão, com pull-up
+        trocar(sunxi_ccu + 0x068L, 0L, 0x20L);
+        trocar(sunxi_ccu + 0x8B4L, 0x00FFFFFFL, 0x00222222L);
+        trocar(sunxi_ccu + 0x8C8L, 0xFFFL, 0xAAAL);
+        trocar(sunxi_ccu + 0x8D0L, 0xFFFL, 0x555L);
+        // barramento, reset e relógio do MMC0 a partir de 24 MHz
+        trocar(sunxi_ccu + 0x060L, 0L, 0x100L);
+        trocar(sunxi_ccu + 0x2C0L, 0L, 0x100L);
+        escrever(sunxi_ccu + 0x088L, 0x8002000EL);
+        esperar_us(1000);
+
+        escrever(base, 0x7L);
+        se(livre(0, 0x7L) != 0) {
+            retorne 1;
+        }
+        escrever(base, 0x80000000L);
+        escrever(base + 0x08, 0xFFFFFFFFL);
+        escrever(base + 0x0C, 0L);
+        escrever(base + 0x30, 0L);
+        escrever(base + 0x04, 0x10000L);
+        escrever(base + 0x18, 0x80202000L);
+        retorne livre(0x18, 0x80000000L);
+    }
+
+    // depois da identificação: passa de 400 kHz para 12 MHz. 0 = ok
+    int acelerar() {
+        // para o relógio do cartão antes de mudar a fonte
+        escrever(base + 0x04, 0L);
+        escrever(base + 0x18, 0x80202000L);
+        se(livre(0x18, 0x80000000L) != 0) {
+            retorne 1;
+        }
+        // 24 MHz dividido por 2, amostra atrasada como no U-Boot
+        escrever(sunxi_ccu + 0x088L, 0x80500001L);
+        esperar_us(1000);
+        escrever(base + 0x04, 0x10000L);
+        escrever(base + 0x18, 0x80202000L);
+        retorne livre(0x18, 0x80000000L);
+    }
+
+    // identifica e seleciona o cartão. 0 = ok
+    int iniciar_cartao() {
+        comando(0L, 0x8000L, 0L);
+        // cartões antigos não respondem ao CMD8
+        int cartao_novo = (comando(8L, 0x140L, 0x1AAL) == 0) ? 1 : 0;
+        longo ocr = 0;
+        por(int i = 0; i < 500 && (ocr & 0x80000000L) == 0; i++) {
+            se(comando(55L, 0x140L, 0L) != 0) {
+                retorne 1;
+            }
+            se(comando(41L, 0x40L, (cartao_novo == 1) ? 0x40FF8000L : 0x00FF8000L) != 0) {
+                retorne 1;
+            }
+            ocr = ler(base + 0x20);
+            esperar_us(2000);
+        }
+        se((ocr & 0x80000000L) == 0) {
+            retorne 1;
+        }
+        se(comando(2L, 0x1C0L, 0L) != 0 || comando(3L, 0x140L, 0L) != 0) {
+            retorne 1;
+        }
+        longo rca = ler(base + 0x20) & 0xFFFF0000L;
+        se(comando(7L, 0x140L, rca) != 0 || livre(0x3C, 0x200L) != 0) {
+            retorne 1;
+        }
+        se(comando(16L, 0x140L, 512L) != 0) {
+            retorne 1;
+        }
+        alta = ((ocr & 0x40000000L) != 0) ? 1 : 0;
+        retorne acelerar();
+    }
+
+    @sobrepor
+    int iniciar() {
+        alta = -1;
+        se(iniciar_controlador() != 0 || iniciar_cartao() != 0) {
+            escrever_tex("[ERRO]: o cartão não respondeu\n");
+            retorne 1;
+        }
+        retorne 0;
+    }
+
+    // um setor por comando. 0 = ok
+    int ler_setor(longo setor, int* saida) {
+        escrever(base + 0x10, 512L);
+        escrever(base + 0x14, 512L);
+        longo arg = (alta == 1) ? setor : setor * 512;
+        se(comando(17L, 0x2340L, arg) != 0) {
+            retorne 1;
+        }
+        por(int i = 0; i < 128; i++) {
+            se(livre(0x3C, 0x4L) != 0) {
+                retorne 1;
+            }
+            saida[i] = (int)ler(base + 0x200);
+        }
+        retorne aviso(0x8L);
+    }
+
+    @sobrepor
+    int ler_setores(longo setor, longo conta, longo destino) {
+        se(alta < 0) {
+            retorne 1;
+        }
+        enquanto(conta > 0) {
+            se(ler_setor(setor, (int*)destino) != 0) {
+                escrever_tex("[ERRO]: falha ao ler o cartão\n");
+                retorne 1;
+            }
+            setor = setor + 1;
+            destino = destino + 512;
+            conta = conta - 1;
+        }
+        retorne 0;
+    }
+}
+
+#classe ControladorDiscoSunxi herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne dispositivo_e(d, "allwinner,sun7i-a20-mmc");
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        se(disco_principal != nulo) {
+            retorne 1;
+        }
+        escrever_tex("[disco]: encontrado em 0x");
+        escrever_hex(d.base);
+        escrever_tex("\n");
+        disco_def(novo DiscoSunxi(d.base));
+        retorne 0;
+    }
+}
+
+nulo disco_sunxi_registrar() {
+    controlador_registrar(novo ControladorDiscoSunxi);
+}

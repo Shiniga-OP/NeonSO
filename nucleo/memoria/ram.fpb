@@ -43,6 +43,27 @@ int texto_igual(car* a, car* b) {
     retorne 1;
 }
 
+// onde a árvore está. 0 = o arranque não informou
+estatico longo dtb_endereco;
+
+// recebe o endereço físico que veio no registrador, e só aceita se houver uma árvore lá
+nulo dtb_def(longo fisico) {
+    se(fisico != 0 && (fisico & 7) == 0) {
+        longo virtual = para_virtual(fisico);
+        se(dtb_ler32(virtual) == 0xd00dfeedL) {
+            dtb_endereco = virtual;
+        }
+    }
+}
+
+// sem registrador(loader do QEMU), a árvore está no começo da RAM
+longo dtb_obter() {
+    se(dtb_endereco == 0) {
+        retorne RAM_INICIO;
+    }
+    retorne dtb_endereco;
+}
+
 // junta 1 ou 2 inteiros de 4 bytes
 longo dtb_ler_celulas(longo endereco, int celulas) {
     longo v = dtb_ler32(endereco);
@@ -113,12 +134,12 @@ nulo ram_ler(longo dtb) {
     }
 }
 
-// fim da memória do alocador. Sem árvore, fica PAGINAS_FIM
+// fim da memória do alocador, pelo tamanho que a árvore informa. Sem árvore, não há páginas
 longo memoria_fim() {
-    ram_ler(RAM_INICIO);
+    ram_ler(dtb_obter());
     longo fim = (ram_inicio + ram_tam) & -0x200000L;
-    se(ram_tam == 0 || fim <= PAGINAS_INICIO) {
-        retorne PAGINAS_FIM;
+    se(ram_tam == 0) {
+        retorne 0;
     }
     // dali pra cima fica a janela do quadro grande
     se(fim > QUADRO_GRANDE) {

@@ -17,7 +17,8 @@ estatico longo[6] objetos_livres;
 nulo memoria_iniciar() {
     // globais com novo rodam antes do inicio
     se(base_paginas == 0) {
-        paginas_iniciar(PAGINAS_INICIO, memoria_fim());
+        // as páginas começam onde acaba o bloco do usuário e vão até o fim da RAM
+        paginas_iniciar(USUARIO_INICIO + USUARIO_TAM, memoria_fim());
     }
 }
 

@@ -17,6 +17,10 @@
     car obter() {
         retorne (car)0;
     }
+
+    // novo endereço dos registradores, quando o mapa muda
+    nulo def_base(longo b) {
+    }
 }
 
 // a UART em uso. Nula até uart_config ou uart_def

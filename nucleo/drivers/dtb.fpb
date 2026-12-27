@@ -80,11 +80,62 @@
     }
 }
 
+// a árvore lida, para quem precisa de outras propriedades
+estatico longo dtb_arvore;
+
+// valor de uma célula da propriedade "nome" no nó com esse compatível. "padrao" se não achar
+int dtb_valor(car* compativel, car* nome, int padrao) {
+    se(dtb_arvore == 0) {
+        retorne padrao;
+    }
+    longo pos = dtb_arvore + dtb_ler32(dtb_arvore + 8);
+    longo textos = dtb_arvore + dtb_ler32(dtb_arvore + 12);
+    longo limite = dtb_arvore + dtb_ler32(dtb_arvore + 4);
+    int no_certo = 0;
+    int achou = 0;
+    int valor = padrao;
+    enquanto(pos < limite) {
+        longo marca = dtb_ler32(pos);
+        pos = pos + 4;
+        se(marca == 1 || marca == 2) {
+            se(no_certo == 1 && achou == 1) {
+                retorne valor;
+            }
+            no_certo = 0;
+            achou = 0;
+        }
+        se(marca == 1) {
+            byte* nome_no = (byte*)pos;
+            longo n = 0;
+            enquanto(nome_no[n] != 0) {
+                n = n + 1;
+            }
+            pos = pos + ((n + 4) >> 2) * 4;
+        } senao se(marca == 3) {
+            longo tam = dtb_ler32(pos);
+            car* prop = (car*)(textos + dtb_ler32(pos + 4));
+            longo dados = pos + 8;
+            se(texto_igual(prop, "compatible") == 1 && texto_igual((car*)dados, compativel) == 1) {
+                no_certo = 1;
+            }
+            se(texto_igual(prop, nome) == 1 && tam >= 4) {
+                valor = (int)dtb_ler32(dados);
+                achou = 1;
+            }
+            pos = dados + ((tam + 3) >> 2) * 4;
+        } senao se(marca != 2 && marca != 4) {
+            pare;
+        }
+    }
+    retorne padrao;
+}
+
 // 0 = ok, 1 = não há DTB em "dtb"
 int dtb_ler(longo dtb) {
     se(dtb_ler32(dtb) != 0xd00dfeedL) {
         retorne 1;
     }
+    dtb_arvore = dtb;
     longo pos = dtb + dtb_ler32(dtb + 8);
     longo textos = dtb + dtb_ler32(dtb + 12);
     longo limite = dtb + dtb_ler32(dtb + 4);

@@ -20,6 +20,33 @@ estatico int suj_y0;
 estatico int suj_x1;
 estatico int suj_y1;
 
+// pixels reservados embaixo (teclado virtual): o console não desenha ali
+estatico int con_reserva;
+
+// fim da área do console, em pixels
+int con_fim() {
+    se(con_reserva > 0) {
+        retorne LINHAS * 8;
+    }
+    retorne ALTURA;
+}
+
+nulo con_reservar(int pixels) {
+    con_reserva = pixels;
+    LINHAS = (ALTURA - pixels) / 8;
+    se(con_lin >= LINHAS) {
+        con_lin = LINHAS - 1;
+    }
+}
+
+// limpa só a área do console
+nulo con_apagar_area() {
+    int* tela = (int*)quadro_obter();
+    por(int i = 0; i < con_fim() * (BYTES_LINHA / 4); i = i + 1) {
+        tela[i] = con_bg;
+    }
+}
+
 // aumenta o retângulo sujo pra incluir a área(x0, y0) até(x1, y1)
 nulo con_marcar(int x0, int y0, int x1, int y1) {
     se(suj_ativo == 0) {
@@ -85,7 +112,7 @@ nulo con_rolar() {
         tela[i] = tela[i + deslocar];
     }
     int* tela32 = (int*)quadro_obter();
-    por(int i = base * (BYTES_LINHA / 4); i < ALTURA * (BYTES_LINHA / 4); i = i + 1) {
+    por(int i = base * (BYTES_LINHA / 4); i < con_fim() * (BYTES_LINHA / 4); i = i + 1) {
         tela32[i] = con_bg;
     }
 }
@@ -147,7 +174,7 @@ nulo con_saida(car c) {
 nulo con_iniciar() {
     // a fonte é de 8x8
     COLUNAS = LARGURA / 8;
-    LINHAS = ALTURA / 8;
+    LINHAS = (ALTURA - con_reserva) / 8;
     con_fg = (int)0xFFFFFFFFL;
     con_bg = (int)0xFF000000L;
     con_col = 0;
@@ -163,7 +190,7 @@ nulo con_limpar() {
     con_lin = 0;
     con_pend = 0;
     suj_ativo = 0;
-    limpar_tela(0xFF000000L);
+    con_apagar_area();
     att_tela();
 }
 

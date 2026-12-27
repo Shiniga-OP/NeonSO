@@ -1,5 +1,5 @@
 // gravar.fpb
-// grava ~/neon/allwinner.bin no setor 16 do cartão e zera o setor 62. A saída vai para ~/neon/gravar.log
+// grava no cartão: ~/neon/allwinner.bin no setor 16, neon.dtb no 100, kernel.bin no 512 e depois modulos.tar e programas.tar. Zera o setor 62. A saída vai para ~/neon/gravar.log
 #incluir "cartao.fpb"
 
 // 46 setores: o SPL não pode chegar no setor 62
@@ -7,6 +7,42 @@ estatico byte[23552] spl;
 estatico byte[23552] lido;
 estatico byte[512] mbr;
 estatico byte[512] zeros;
+estatico byte[4096] arvore;
+estatico byte[1048576] nucleo;
+estatico byte[524288] conferido;
+estatico byte[65536] modulos;
+estatico byte[2097152] programas;
+
+// bytes lidos, ou 0 se não existe, está vazio ou não cabe
+longo carregar_arquivo(car* caminho, byte* destino, longo max) {
+    longo f = fopen(caminho, "rb");
+    se(f == 0) {
+        retorne 0;
+    }
+    longo n = fread(destino, 1L, max, f);
+    byte[1] sobra;
+    longo resto = fread(sobra, 1L, 1L, f);
+    fclose(f);
+    retorne (resto == 0) ? n : 0;
+}
+
+// grava e confere, 64 setores por vez. 0 = ok
+int gravar_conferir(longo setor, longo n, byte* dados) {
+    int total = (int)((n + 511) / 512);
+    por(int i = 0; i < total; i = i + 64) {
+        int q = (total - i > 64) ? 64 : total - i;
+        byte* parte = (byte*)((longo)dados + (longo)i * 512);
+        se(setores(0x2A, setor + i, q, parte) != 0 || setores(0x28, setor + i, q, conferido) != 0) {
+            retorne 1;
+        }
+        por(int j = 0; j < q * 512; j++) {
+            se(parte[j] != conferido[j]) {
+                retorne 1;
+            }
+        }
+    }
+    retorne 0;
+}
 
 car* executar(car* fd) {
     longo f = fopen("/data/data/com.termux/files/home/neon/allwinner.bin", "rb");
@@ -28,6 +64,29 @@ car* executar(car* fd) {
         retorne "SPL invalido ou grande demais";
     }
 
+    longo n_arvore = carregar_arquivo("/data/data/com.termux/files/home/neon/neon.dtb", arvore, 4096L);
+    se(n_arvore == 0) {
+        retorne "sem neon.dtb";
+    }
+    longo n_nucleo = carregar_arquivo("/data/data/com.termux/files/home/neon/kernel.bin", nucleo, 1048576L);
+    se(n_nucleo == 0) {
+        retorne "sem kernel.bin ou grande demais";
+    }
+
+    longo n_modulos = carregar_arquivo("/data/data/com.termux/files/home/neon/modulos.tar", modulos, 65536L);
+    se(n_modulos == 0) {
+        retorne "sem modulos.tar ou grande demais";
+    }
+    longo n_programas = carregar_arquivo("/data/data/com.termux/files/home/neon/programas.tar", programas, 2097152L);
+    se(n_programas == 0) {
+        retorne "sem programas.tar ou grande demais";
+    }
+    // mesma ordem do disco.img: kernel, módulos e programas
+    longo setor_modulos = 512 + (n_nucleo + 511) / 512;
+    longo setor_programas = setor_modulos + n_modulos / 512;
+    // primeiro setor depois de tudo
+    longo fim = setor_programas + (n_programas + 511) / 512;
+
     car* erro = abrir_cartao(fd);
     se(erro != nulo) {
         retorne erro;
@@ -47,8 +106,10 @@ car* executar(car* fd) {
             se((mbr[p + 4] & 255) == 0xEE) {
                 retorne "cartao GPT";
             }
-            se(mbr[p + 4] != 0 && comeco < 63) {
-                retorne "particao no lugar do SPL";
+            se(mbr[p + 4] != 0 && comeco < fim) {
+                se(setores(0x2A, 0L, 1, zeros) != 0) {
+                    retorne "apagar particoes";
+                }
             }
         }
     }
@@ -68,6 +129,18 @@ car* executar(car* fd) {
             retorne "conferencia";
         }
     }
+    se(gravar_conferir(100L, n_arvore, arvore) != 0) {
+        retorne "gravacao da arvore";
+    }
+    se(gravar_conferir(512L, n_nucleo, nucleo) != 0) {
+        retorne "gravacao do kernel";
+    }
+    se(gravar_conferir(setor_modulos, n_modulos, modulos) != 0) {
+        retorne "gravacao dos modulos";
+    }
+    se(gravar_conferir(setor_programas, n_programas, programas) != 0) {
+        retorne "gravacao dos programas";
+    }
     retorne nulo;
 }
 
@@ -82,7 +155,7 @@ nulo inicio(int argc, car** argv) {
         dizer(erro);
         dizer("\n");
     } senao {
-        dizer("SPL gravado e conferido\n");
+        dizer("SPL, arvore, kernel e programas: gravado e conferido\n");
     }
     fclose(registro);
 }

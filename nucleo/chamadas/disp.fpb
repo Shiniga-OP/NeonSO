@@ -21,10 +21,13 @@ estatico final longo CTL_VIDEO_OBTER_TAM = 0x4E02;
 longo console_escrever(longo buf, longo tam) {
     car* t = (car*)buf;
     por(longo i = 0; i < tam; i++) {
-        se(t[i] == 10) {
-            escrever_car((car)13);
+        // sem UART de verdade, a que está em uso já desenha na tela: não escrever duas vezes
+        se(uart_endereco != 0) {
+            se(t[i] == 10) {
+                escrever_car((car)13);
+            }
+            escrever_car(t[i]);
         }
-        escrever_car(t[i]);
         con_saida(t[i]);
     }
     con_atualizar();
@@ -129,11 +132,7 @@ longo console_escrever(longo buf, longo tam) {
     // libera o quadro ao processo e devolve o endereço dele. O tamanho pedido não passa do quadro
     @sobrepor
     longo mapear(longo espaco, longo tam) {
-        longo max = QUADRO_TAM;
-        se(quadro_reservado != 0) {
-            max = quadro_reservado_tam;
-        }
-        se(tam <= 0 || tam > max) {
+        se(tam <= 0 || tam > quadro_reservado_tam) {
             retorne ERRO_ARG_INVALIDO;
         }
         mmu_espaco_mapear_quadro(espaco);

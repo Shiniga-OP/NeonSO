@@ -5,8 +5,7 @@
 #incluir "dtb.fpb"
 
 nulo placa_listar() {
-    // o bootloader deixa a árvore no começo da RAM
-    se(dtb_ler(RAM_INICIO) != 0) {
+    se(dtb_ler(dtb_obter()) != 0) {
         escrever_tex("[placa]: sem árvore de dispositivos\n");
     }
 }

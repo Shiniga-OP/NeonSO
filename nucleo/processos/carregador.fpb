@@ -12,18 +12,7 @@ estatico Disco* disco;
 @alinhado(512)
 estatico byte[512] setor_buf;
 
-// número em octal dos campos do tar
-longo ler_octal(car* campo, int tam) {
-    longo valor = 0;
-    por(int i = 0; i < tam; i++) {
-        se(campo[i] >= '0' && campo[i] <= '7') {
-            valor = valor * 8 + (campo[i] - '0');
-        }
-    }
-    retorne valor;
-}
-
-// setor onde começa o conteúdo do arquivo no tar(ustar) de PROGRAMA_SETOR. 0 = não existe
+// setor onde começa o conteúdo do arquivo no tar(ustar) dos programas. 0 = não existe
 longo tar_procurar(car* nome, longo* tamanho) {
     se(disco == nulo) {
         disco = disco_procurar();
@@ -33,7 +22,7 @@ longo tar_procurar(car* nome, longo* tamanho) {
         disco.iniciar();
     }
     car* cab = (car*)setor_buf;
-    longo setor = PROGRAMA_SETOR;
+    longo setor = programas_setor();
     enquanto(disco.ler_setores(setor, 1L, (longo)setor_buf) == 0) {
         se(cab[0] == 0 || cab[257] != 'u') {
             retorne 0;
@@ -180,17 +169,55 @@ longo ne2_endereco(car* nome) {
     retorne 0;
 }
 
+// byte a byte: as realocações podem estar desalinhadas
+longo ne2_ler32(longo endereco) {
+    car* p = (car*)endereco;
+    longo valor = 0;
+    por(int i = 3; i >= 0; i--) {
+        longo b = p[i] & 0xFF;
+        valor = (valor << 8) | b;
+    }
+    retorne valor;
+}
+
+// bytes de um ponteiro no programa
+longo ne2_largura() {
+    #se(__ARM32__)
+        retorne 4;
+    #senao
+        retorne 8;
+    #sefim
+}
+
+nulo ne2_gravar_ponteiro(longo endereco, longo valor) {
+    #se(__ARM32__)
+        int* p = (int*)endereco;
+        p[0] = (int)valor;
+    #senao
+        longo* p = (longo*)endereco;
+        p[0] = valor;
+    #sefim
+}
+
+longo ne2_ler_ponteiro(longo endereco) {
+    #se(__ARM32__)
+        retorne ne2_ler32(endereco);
+    #senao
+        longo* p = (longo*)endereco;
+        retorne p[0];
+    #sefim
+}
+
 longo ne2_relocar(longo bloco) {
     por(int i = 0; i < ne2_total; i++) {
         int* h = (int*)ne2_arquivo[i];
         int* s = (int*)ne2_simbolos(h);
         por(int r = 0; r < h[12]; r++) {
-            int* rel = (int*)(ne2_relocacoes(h) + r * 16);
-            int onde = rel[0];
-            int simbolo = rel[1];
-            longo* campo_valor = (longo*)((longo)rel + 8);
-            longo valor = campo_valor[0];
-            se(onde < 0 || onde + 8 > h[9] || simbolo < 0 || simbolo > h[13]) {
+            longo rel = ne2_relocacoes(h) + r * 16;
+            longo onde = ne2_ler32(rel);
+            longo simbolo = ne2_ler32(rel + 4);
+            longo valor = ne2_ler32(rel + 8) | (ne2_ler32(rel + 12) << 32);
+            se(onde + ne2_largura() > h[9] || simbolo > h[13]) {
                 retorne ERRO_ARG_INVALIDO;
             }
             longo base = USUARIO_INICIO + ne2_pos[i];
@@ -204,48 +231,65 @@ longo ne2_relocar(longo bloco) {
                     retorne ERRO_ARG_INVALIDO;
                 }
             }
-            longo* alvo = (longo*)(bloco + ne2_pos[i] + onde);
-            alvo[0] = base + valor;
+            ne2_gravar_ponteiro(bloco + ne2_pos[i] + onde, base + valor);
         }
     }
     retorne 0;
 }
 
-// trecho em EL0, na primeira página do bloco: chama as funções de partida e salta pra entrada.
-// x0, x1, x2 e x30 chegam na entrada como estavam
+// trecho em modo usuário, na primeira página do bloco: chama as funções de partida e salta pra entrada.
+// os registradores de argumento e o de retorno chegam na entrada como estavam
 longo ne2_partida(longo bloco, longo entrada) {
     int* codigo = (int*)(bloco + 64);
-    codigo[0] = (int)0xA9BE07E0L; // stp x0, x1, [sp, #-32]!
-    codigo[1] = (int)0xA9017BE2L; // stp x2, x30, [sp, #16]
-    codigo[2] = (int)0x10000193L; // adr x19, tabela
-    codigo[3] = (int)0xF8408670L; // ldr x16, [x19], #8
-    codigo[4] = (int)0xB4000070L; // cbz x16, fim
-    codigo[5] = (int)0xD63F0200L; // blr x16
-    codigo[6] = (int)0x17FFFFFDL; // b para o ldr
-    codigo[7] = (int)0xA9417BE2L; // fim: ldp x2, x30, [sp, #16]
-    codigo[8] = (int)0xA8C207E0L; // ldp x0, x1, [sp], #32
-    codigo[9] = (int)0x58000070L; // ldr x16, da entrada
-    codigo[10] = (int)0xD61F0200L; // br x16
-    codigo[11] = (int)0xD503201FL; // nop
-    longo* dados = (longo*)(bloco + 64 + 48);
-    dados[0] = entrada;
-    int n = 1;
+    #se(__ARM32__)
+        codigo[0] = (int)0xE92D4007L; // push {r0, r1, r2, lr}
+        codigo[1] = (int)0xE28F4028L; // adr r4, tabela
+        codigo[2] = (int)0xE494C004L; // ldr r12, [r4], #4
+        codigo[3] = (int)0xE35C0000L; // cmp r12, #0
+        codigo[4] = (int)0x0A000001L; // beq fim
+        codigo[5] = (int)0xE12FFF3CL; // blx r12
+        codigo[6] = (int)0xEAFFFFFAL; // b para o ldr
+        codigo[7] = (int)0xE8BD4007L; // fim: pop {r0, r1, r2, lr}
+        codigo[8] = (int)0xE59FF008L; // ldr pc, da entrada
+        codigo[9] = (int)0xE320F000L; // nop
+        codigo[10] = (int)0xE320F000L; // nop
+        codigo[11] = (int)0xE320F000L; // nop
+    #senao
+        codigo[0] = (int)0xA9BE07E0L; // stp x0, x1, [sp, #-32]!
+        codigo[1] = (int)0xA9017BE2L; // stp x2, x30, [sp, #16]
+        codigo[2] = (int)0x10000193L; // adr x19, tabela
+        codigo[3] = (int)0xF8408670L; // ldr x16, [x19], #8
+        codigo[4] = (int)0xB4000070L; // cbz x16, fim
+        codigo[5] = (int)0xD63F0200L; // blr x16
+        codigo[6] = (int)0x17FFFFFDL; // b para o ldr
+        codigo[7] = (int)0xA9417BE2L; // fim: ldp x2, x30, [sp, #16]
+        codigo[8] = (int)0xA8C207E0L; // ldp x0, x1, [sp], #32
+        codigo[9] = (int)0x58000070L; // ldr x16, da entrada
+        codigo[10] = (int)0xD61F0200L; // br x16
+        codigo[11] = (int)0xD503201FL; // nop
+    #sefim
+    longo dados = bloco + 64 + 48;
+    longo largura = ne2_largura();
+    ne2_gravar_ponteiro(dados, entrada);
+    longo n = 1;
+    // quantos ponteiros cabem no resto da primeira página, contando o zero do fim
+    longo cabem = (4096 - 64 - 48) / largura;
     // de trás pra frente: as dependências partem antes de quem usa
     por(int i = ne2_total - 1; i >= 0; i--) {
         int* h = (int*)ne2_arquivo[i];
-        se(h[10] < 0 || h[11] < 0 || h[10] + h[11] * 8 > h[9]) {
+        se(h[10] < 0 || h[11] < 0 || h[10] + h[11] * largura > h[9]) {
             retorne ERRO_ARG_INVALIDO;
         }
-        longo* partidas = (longo*)(bloco + ne2_pos[i] + h[10]);
+        longo partidas = bloco + ne2_pos[i] + h[10];
         por(int k = 0; k < h[11]; k++) {
-            se(n >= 480) {
+            se(n + 1 >= cabem) {
                 retorne ERRO_SEM_MEMORIA;
             }
-            dados[n] = partidas[k];
+            ne2_gravar_ponteiro(dados + n * largura, ne2_ler_ponteiro(partidas + k * largura));
             n++;
         }
     }
-    dados[n] = 0;
+    ne2_gravar_ponteiro(dados + n * largura, 0);
     retorne 0;
 }
 

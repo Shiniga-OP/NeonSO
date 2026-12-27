@@ -2,21 +2,30 @@
 // interface do vídeo. A implementação da placa vem de virtio/ (ou de outra pasta)
 #incluir "terminal.fpb"
 #incluir "../../plataforma.fpb"
+#incluir "../memoria/memoria.fpb"
 
 // o controlador de vídeo troca pelo tamanho da tela
 estatico int LARGURA = 1024;
 estatico int ALTURA = 768;
 // bytes de uma linha do quadro, com o preenchimento do fim. Sempre múltiplo de 4
 estatico int BYTES_LINHA = 4096;
-// onde o quadro está. No kernel muda se a tela não couber em QUADRO_TAM
-// 0 = o quadro fixo. O fpbc não aceita conta no valor inicial de uma global
+// onde o quadro está, reservado no tamanho da tela
+// 0 = ainda não reservado
 estatico longo quadro_endereco;
 
 longo quadro_obter() {
-    se(quadro_endereco == 0) {
-        retorne QUADRO;
-    }
     retorne quadro_endereco;
+}
+
+// reserva o quadro no tamanho atual. 0 = ok
+int quadro_criar() {
+    memoria_iniciar();
+    quadro_endereco = paginas_reservar((longo)BYTES_LINHA * ALTURA);
+    se(quadro_endereco == 0) {
+        escrever_tex("[video]: sem memória pro quadro\n");
+        retorne 1;
+    }
+    retorne 0;
 }
 
 // qualquer vídeo cujo quadro fica em quadro_obter(), em pixels de 32 bits
@@ -32,11 +41,52 @@ longo quadro_obter() {
     }
 }
 
+// o @sobrepor dos dois métodos põe os dois na tabela: o módulo é chamado por ela
+#classe VideoNulo herda Video {
+    @sobrepor
+    int iniciar() {
+        retorne 1;
+    }
+
+    @sobrepor
+    int att_area(int x, int y, int l, int a) {
+        retorne 1;
+    }
+}
+
 // o vídeo em uso. Nulo até video_iniciar ou video_def
 estatico Video* video_principal;
 
 nulo video_def(Video* v) {
     video_principal = v;
+}
+
+// para os módulos, que não enxergam as globais
+Video* video_procurar() {
+    retorne video_principal;
+}
+
+int video_largura() {
+    retorne LARGURA;
+}
+
+int video_altura() {
+    retorne ALTURA;
+}
+
+int video_bytes_linha() {
+    retorne BYTES_LINHA;
+}
+
+// a linha não tem preenchimento no fim
+nulo video_def_tamanho(int l, int a) {
+    LARGURA = l;
+    ALTURA = a;
+    BYTES_LINHA = l * 4;
+}
+
+nulo video_def_quadro(longo e) {
+    quadro_endereco = e;
 }
 
 int att_area(int x, int y, int l, int a) {
@@ -58,10 +108,15 @@ int video_iniciar() {
     }
     se(video_principal == nulo) {
         escrever_tex("[ERRO]: sem driver de vídeo para esta placa\n");
+        // o console desenha mesmo sem tela
+        quadro_criar();
         retorne 1;
     }
-    retorne video_principal.iniciar();
+    int erro = video_principal.iniciar();
+    se(erro != 0 && quadro_endereco == 0) {
+        quadro_criar();
+    }
+    retorne erro;
 }
 
-#incluir "virtio/video_virtio.fpb"
 #incluir "quadrobuffer.fpb"

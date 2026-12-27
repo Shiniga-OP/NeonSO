@@ -1,0 +1,162 @@
+// nucleo/drivers/toque/gsl.fpb
+// Silead GSL no I2C, endereço 0x40, por consulta
+#incluir "../toque.fpb"
+#incluir "../i2c.fpb"
+#incluir "../terminal.fpb"
+#incluir "../video.fpb"
+#incluir "../dtb.fpb"
+#incluir "../../cpu/cpu.fpb"
+#incluir "gsl_programa.fpb"
+
+// vêm da árvore
+estatico int gsl_endereco;
+estatico int toque_max_x;
+estatico int toque_max_y;
+// valor cru do chip na borda zero
+estatico int toque_min_x;
+estatico int toque_min_y;
+estatico int toque_pronto;
+// 1 = o eixo do chip é ao contrário do da tela
+estatico int toque_inverte_x;
+estatico int toque_inverte_y;
+// pixels somados ao Y da tela, para acertar a mira
+estatico int toque_ajuste_y;
+
+nulo toque_esperar_ms(longo ms) {
+    longo fim = cpu_contador() + cpu_frequencia() * ms / 1000;
+    enquanto(cpu_contador() < fim) {
+    }
+}
+
+// escreve 1 byte no registrador. 0 = ok
+int gsl_byte(int reg, int valor) {
+    byte[2] b;
+    b[0] = (byte)reg;
+    b[1] = (byte)valor;
+    retorne i2c_principal.escrever(gsl_endereco, b, 2);
+}
+
+// escreve 4 bytes (little-endian). 0 = ok
+int gsl_palavra(int reg, int valor) {
+    byte[5] b;
+    b[0] = (byte)reg;
+    b[1] = (byte)(valor & 255);
+    b[2] = (byte)((valor >> 8) & 255);
+    b[3] = (byte)((valor >> 16) & 255);
+    b[4] = (byte)((valor >> 24) & 255);
+    retorne i2c_principal.escrever(gsl_endereco, b, 5);
+}
+
+int gsl_reiniciar() {
+    se(gsl_byte(0xE0, 0x88) != 0) {
+        retorne 1;
+    }
+    toque_esperar_ms(10);
+    gsl_byte(0xE4, 0x04);
+    toque_esperar_ms(10);
+    gsl_palavra(0xBC, 0);
+    toque_esperar_ms(10);
+    retorne 0;
+}
+
+nulo gsl_partir() {
+    gsl_byte(0xE0, 0x00);
+    toque_esperar_ms(20);
+}
+
+#classe ToqueGsl herda Toque {
+    // a placa liga o chip
+    nulo energia() {
+    }
+
+    @sobrepor
+    int iniciar() {
+        toque_pronto = 0;
+        se(i2c_principal == nulo) {
+            retorne 1;
+        }
+        se(gsl_programa_pares == 0) {
+            escrever_tex("[toque]: sem programa do chip\n");
+            retorne 1;
+        }
+        gsl_endereco = dtb_valor("silead,gsl1680", "reg", -1);
+        se(gsl_endereco < 0) {
+            escrever_tex("[toque]: a arvore nao tem o chip\n");
+            retorne 1;
+        }
+        // sem a faixa na árvore, assume a mesma da tela
+        toque_max_x = dtb_valor("silead,gsl1680", "touchscreen-size-x", video_largura());
+        toque_max_y = dtb_valor("silead,gsl1680", "touchscreen-size-y", video_altura());
+        toque_min_x = dtb_valor("silead,gsl1680", "toque-min-x", 0);
+        toque_min_y = dtb_valor("silead,gsl1680", "toque-min-y", 0);
+        toque_inverte_x = dtb_valor("silead,gsl1680", "inverter-x", 0);
+        toque_inverte_y = dtb_valor("silead,gsl1680", "inverter-y", 0);
+        toque_ajuste_y = dtb_valor("silead,gsl1680", "ajuste-y", 0);
+        energia();
+
+        se(gsl_reiniciar() != 0) {
+            escrever_tex("[toque]: chip nao responde\n");
+            retorne 1;
+        }
+        gsl_partir();
+        gsl_reiniciar();
+        por(int i = 0; i < gsl_programa_pares; i++) {
+            se(gsl_palavra(gsl_programa[i * 2], gsl_programa[i * 2 + 1]) != 0) {
+                escrever_tex("[toque]: falha ao enviar o programa do chip\n");
+                retorne 1;
+            }
+        }
+        gsl_partir();
+
+        byte[1] reg;
+        byte[4] estado;
+        reg[0] = (byte)0xB0;
+        toque_esperar_ms(30);
+        se(i2c_principal.escrever_ler(gsl_endereco, reg, 1, estado, 4) != 0 || (estado[0] & 255) != 0x5A) {
+            escrever_tex("[toque]: programa do chip nao iniciou\n");
+            retorne 1;
+        }
+        toque_pronto = 1;
+        escrever_tex("[toque]: pronto\n");
+        retorne 0;
+    }
+
+    @sobrepor
+    int ler(int* p) {
+        se(toque_pronto == 0) {
+            retorne 0;
+        }
+        byte[1] reg;
+        byte[8] d;
+        reg[0] = (byte)0x80;
+        int erro = i2c_principal.escrever_ler(gsl_endereco, reg, 1, d, 8);
+        se(erro != 0 || d[0] == 0) {
+            retorne 0;
+        }
+        int y = (d[4] & 255) | ((d[5] & 15) << 8);
+        int x = (d[6] & 255) | ((d[7] & 15) << 8);
+        p[0] = (x - toque_min_x) * video_largura() / (toque_max_x - toque_min_x);
+        p[1] = (y - toque_min_y) * video_altura() / (toque_max_y - toque_min_y);
+        se(toque_inverte_x == 1) {
+            p[0] = video_largura() - 1 - p[0];
+        }
+        se(toque_inverte_y == 1) {
+            p[1] = video_altura() - 1 - p[1];
+        }
+        p[1] = p[1] + toque_ajuste_y;
+        // o chip às vezes passa um pouco da borda
+        se(p[0] < 0) {
+            p[0] = 0;
+        }
+        se(p[0] >= video_largura()) {
+            p[0] = video_largura() - 1;
+        }
+        se(p[1] < 0) {
+            p[1] = 0;
+        }
+        se(p[1] >= video_altura()) {
+            p[1] = video_altura() - 1;
+        }
+        retorne 1;
+    }
+}

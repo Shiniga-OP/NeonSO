@@ -7,25 +7,9 @@
 #macro PILHA_TAM 16384 #macrofim
 #incluir "../../nucleo/cpu/partida.fpb"
 
-// o kernel procura a árvore no começo da RAM: se ela veio em outro lugar, copia pra lá
+// guarda onde a árvore está, sem mover: o endereço segue para o kernel
 nulo dtb_posicionar() {
-    se(dtb_entrada == 0 || dtb_entrada == RAM_INICIO || (dtb_entrada & 7) != 0) {
-        retorne;
-    }
-    se(dtb_ler32(dtb_entrada) != 0xd00dfeedL) {
-        retorne;
-    }
-    longo tam = dtb_ler32(dtb_entrada + 4);
-    // no máximo 1 MB, e sem sobrepor a origem com o destino
-    se(tam > 0x100000L || (dtb_entrada < RAM_INICIO + tam && dtb_entrada + tam > RAM_INICIO)) {
-        escrever_tex("[bootloader]: não deu pra mover a árvore\n");
-        retorne;
-    }
-    byte* origem = (byte*)dtb_entrada;
-    byte* destino = (byte*)RAM_INICIO;
-    por(longo i = 0; i < tam; i++) {
-        destino[i] = origem[i];
-    }
+    dtb_def(dtb_entrada);
 }
 
 // vai pro kernel, no nível de privilégio dele
@@ -38,6 +22,7 @@ nulo carregar() {
     controladores_ligar();
     escrever_tex("[bootloader]: Carregando kernel...\n");
     se(carregar_kernel() == 0) {
+        carregar_modulos();
         saltar_kernel();
     }
     escrever_tex("[ERRO]: Falha ao carregar kernel\n");

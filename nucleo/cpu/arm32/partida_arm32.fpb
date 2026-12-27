@@ -30,6 +30,17 @@ estatico longo[512] partida_l1;
 @alinhado(4096)
 estatico longo[512] partida_l2;
 
+// antes do mmu_config, um dispositivo no GB da RAM fica escondido por ela: usa o último bloco do mapa
+longo partida_dispositivo(longo fisico) {
+    se(fisico_menos_virtual == 0 || (fisico >> 30) != (RAM_INICIO >> 30)) {
+        retorne fisico;
+    }
+    partida_l2[511] = (fisico & -0x200000L) | 0x401L;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+    retorne RAM_INICIO + 0x3FE00000L + (fisico & 0x1FFFFFL);
+}
+
 // se o código não está no endereço de ligação, liga a MMU pra ele existir lá
 nulo mmu_partida() {
     // no código, "@" e nomes de globais são relativos ao PC: valem o lugar da carga
@@ -58,6 +69,8 @@ nulo mmu_partida() {
         }
         partida_l2[i] = (RAM_INICIO + dif + ((longo)i << 21)) | 0x709L;
     }
+    // livre para partida_dispositivo
+    partida_l2[511] = 0;
     // identidade: o código continua rodando no instante em que a MMU liga
     partida_l1[gb] = (gb << 30) | 0x709L;
     partida_l1[RAM_INICIO >> 30] = ((longo)partida_l2 & 0xFFFFFFFFL) | 3L;
@@ -92,6 +105,17 @@ nulo inicio() {
 
 // endereço físico do kernel, usado com a MMU já desligada
 estatico longo partida_destino;
+// endereço físico da árvore, entregue ao kernel como primeiro argumento
+estatico longo partida_dtb;
+
+// topo da pilha no endereço físico
+estatico longo partida_pilha;
+
+// já com a MMU desligada. Fora da @nua porque passa argumento
+nulo partida_chamar_kernel() {
+    nulo* kernel = @(partida_destino);
+    kernel((int)partida_dtb);
+}
 
 // roda pelo endereço físico(mapa de identidade): desliga a MMU e as caches e entra no kernel
 @nua
@@ -100,19 +124,21 @@ nulo partida_desligar_e_saltar() {
     sctlr = sctlr - (sctlr & 0x1005L);
     #escrever_reg<"p15, 0, r0, c1, c0, 0", sctlr>;
     #instrucao<BARREIRA_INST>;
-    nulo* kernel = @(partida_destino);
-    kernel();
+    #escrever_reg<SP, partida_pilha>;
+    partida_chamar_kernel();
 }
 
 // executa o kernel em "entrada". No virt já estamos no modo SVC, e o kernel define a própria pilha
 nulo cpu_saltar_kernel(longo entrada, longo pilha_kernel) {
     escrever_tex("[bootloader]: saltando pro kernel\n");
+    partida_dtb = para_fisico(dtb_obter());
     se(fisico_menos_virtual == 0) {
         nulo* kernel = @(entrada);
-        kernel();
+        kernel((int)partida_dtb);
         retorne;
     }
     partida_destino = para_fisico(entrada) & 0xFFFFFFFFL;
+    partida_pilha = para_fisico((longo)pilha + PILHA_TAM) & 0xFFFFFFFFL;
     nulo* stub = @partida_desligar_e_saltar;
     nulo* desligar = @(para_fisico((longo)stub & 0xFFFFFFFFL));
     desligar();

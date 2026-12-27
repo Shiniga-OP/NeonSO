@@ -11,31 +11,60 @@
 estatico longo[512] tabela_l1;
 @alinhado(4096)
 estatico longo[512] tabela_l2;
+@alinhado(4096)
+estatico longo[512] tabela_disp;
 
 // entrada da primeira tabela(1 GB cada) onde fica a RAM
 #macro RAM_GB (RAM_INICIO >> 30) #macrofim
+#macro DISP_GB (DISP_INICIO >> 30) #macrofim
+
+// entradas já usadas na janela dos dispositivos
+estatico int blocos_disp;
+
+// mapeia o dispositivo na janela e devolve o endereço virtual dele. 0 = sem região ou janela cheia
+longo mmu_mapear_dispositivo(longo fisico) {
+    se(fisico == 0) {
+        retorne 0;
+    }
+    // região dentro da RAM(quadro da tela): já está no mapa dela
+    longo na_ram = para_virtual(fisico);
+    se(na_ram >= ram_inicio && na_ram < ram_inicio + ram_tam) {
+        retorne na_ram;
+    }
+    longo base = fisico & -0x200000L;
+    longo desc = base | 0x401L;
+    // cada dispositivo leva 2 blocos: os registradores podem passar do fim do primeiro
+    int i = 0;
+    enquanto(i < blocos_disp && tabela_disp[i] != desc) {
+        i = i + 2;
+    }
+    se(i >= 512) {
+        retorne 0;
+    }
+    se(i == blocos_disp) {
+        tabela_disp[i] = desc;
+        tabela_disp[i + 1] = desc + 0x200000L;
+        blocos_disp = blocos_disp + 2;
+        #instrucao<BARREIRA_DADOS>;
+        #instrucao<BARREIRA_INST>;
+    }
+    retorne DISP_INICIO + ((longo)i << 21) + (fisico - base);
+}
 
 nulo mmu_config() {
     por(int i = 0; i < 512; i = i + 1) {
         tabela_l1[i] = 0;
     }
+    tabela_l1[DISP_GB] = para_fisico((longo)tabela_disp) | 3L;
     // a UART já precisa estar no mapa. Os outros dispositivos entram por mmu_mapear_dispositivo
-    longo gb_uart = uart_endereco >> 30;
-    se(uart_endereco != 0 && gb_uart < 512) {
-        tabela_l1[gb_uart] = (gb_uart << 30) | 0x401L;
-    }
+    longo uart = mmu_mapear_dispositivo(uart_endereco);
     // o GB da RAM aponta para a tabela L2 com blocos de 2 MB
     tabela_l1[RAM_GB] = para_fisico((longo)tabela_l2) | 3L;
-    // do quadro de vídeo até o fim da região de DMA: sem cache(atributo 1)
-    // o resto da RAM: com cache(atributo 2)
-    longo ini_sem_cache = (QUADRO - RAM_INICIO) >> 21;
-    longo fim_sem_cache = (DMA_BASE + DMA_TAM - RAM_INICIO) >> 21;
+    // RAM com cache(atributo 2)
     longo ini_usuario = (USUARIO_INICIO - RAM_INICIO) >> 21;
     por(int i = 0; i < 512; i = i + 1) {
         longo ender = para_fisico(RAM_INICIO + ((longo)i << 21));
-        se(i >= ini_sem_cache && i < fim_sem_cache) {
-            tabela_l2[i] = ender | 0x705L;
-        } senao se(i == ini_usuario) {
+        se(i == ini_usuario) {
             // acessível ao EL0: só este bloco
             tabela_l2[i] = ender | 0x749L;
         } senao {
@@ -57,7 +86,12 @@ nulo mmu_config() {
     sctlr = (sctlr - (sctlr & 0x2L)) | 0x1005L;
     #escrever_reg<"sctlr_el1", sctlr>;
     #instrucao<BARREIRA_INST>;
-    escrever_tex("[MMU]: ligada (identidade, RAM com cache, DMA sem cache)\n");
+    // o endereço antigo não vale mais: troca antes de escrever qualquer coisa
+    se(uart != 0 && uart_principal != nulo) {
+        uart_principal.def_base(uart);
+        uart_endereco = uart;
+    }
+    escrever_tex("[MMU]: ligada (RAM com cache)\n");
 }
 
 nulo mmu_trocar_tabela(longo tabela) {
@@ -67,23 +101,6 @@ nulo mmu_trocar_tabela(longo tabela) {
     #instrucao<LIMPAR_TLB>;
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
-}
-
-// mapeia como dispositivo o bloco de 1 GB do endereço, se ainda não há nada nele
-nulo mmu_mapear_dispositivo(longo endereco) {
-    // 0 = o dispositivo não tem essa região
-    se(endereco == 0) {
-        retorne;
-    }
-    longo i = endereco >> 30;
-    se(i < 0 || i >= 512) {
-        retorne;
-    }
-    se(tabela_l1[i] != 0) {
-        retorne;
-    }
-    tabela_l1[i] = (i << 30) | 0x401L;
-    mmu_trocar_tabela((longo)tabela_l1);
 }
 
 // tira a cache dos blocos de 2 MB que cobrem uma região da RAM(atributo 1)
@@ -130,25 +147,17 @@ nulo mmu_espaco_mapear_usuario(longo espaco, longo bloco) {
 
 // endereço do quadro visto pelo programa de usuário
 longo mmu_quadro_usuario() {
-    se(quadro_reservado == 0) {
-        retorne QUADRO;
-    }
     retorne QUADRO_GRANDE;
 }
 
-// libera o quadro de vídeo ao EL0 neste espaço(sem cache, leitura e escrita). O resto da região continua só do núcleo
+// libera o quadro de vídeo ao EL0 neste espaço(com cache, leitura e escrita). O resto da região continua só do núcleo
 nulo mmu_espaco_mapear_quadro(longo espaco) {
     longo* t2 = mmu_espaco_l2(espaco);
     longo ini = (mmu_quadro_usuario() - RAM_INICIO) >> 21;
-    longo quadro = QUADRO;
-    longo tam = QUADRO_TAM;
-    // o fixo é sem cache. O reservado usa cache, igual ao mapeamento do núcleo
-    longo atributos = 0x745L;
-    se(quadro_reservado != 0) {
-        quadro = quadro_reservado;
-        tam = quadro_reservado_tam;
-        atributos = 0x749L;
-    }
+    // sem quadro reservado o tamanho é 0 e nada é mapeado
+    longo quadro = quadro_reservado;
+    longo tam = quadro_reservado_tam;
+    longo atributos = 0x749L;
     por(longo i = 0; i < (tam >> 21); i++) {
         t2[ini + i] = para_fisico(quadro + (i << 21)) | atributos;
     }

@@ -1,0 +1,159 @@
+// nucleo/drivers/allwinner/i2c_sunxi.fpb
+// TWI0(PH2, PH3) do A33, 100 kHz, sem interrupção
+#incluir "disco_sunxi.fpb"
+#incluir "../i2c.fpb"
+#incluir "../controlador.fpb"
+#incluir "../terminal.fpb"
+#incluir "../../cpu/cpu.fpb"
+
+#classe I2cSunxi herda I2c {
+    longo base;
+
+    I2cSunxi(longo b) {
+        base = b;
+        iniciar_controlador();
+    }
+
+    longo reg_ler(longo endereco) {
+        int* reg = (int*)endereco;
+        retorne (longo)reg[0] & 0xFFFFFFFFL;
+    }
+
+    nulo reg_def(longo endereco, longo valor) {
+        int* reg = (int*)endereco;
+        reg[0] = (int)valor;
+    }
+
+    nulo trocar(longo endereco, longo limpar, longo def) {
+        reg_def(endereco, (reg_ler(endereco) & (limpar ^ 0xFFFFFFFFL)) | def);
+    }
+
+    nulo esperar_us(longo us) {
+        longo fim = cpu_contador() + cpu_frequencia() * us / 1000000;
+        enquanto(cpu_contador() < fim) {
+        }
+    }
+
+    nulo iniciar_controlador() {
+        // PH1 liga o toque
+        trocar(sunxi_ccu + 0x8FCL, 0xF0L, 0x10L);
+        trocar(sunxi_ccu + 0x90CL, 0L, 0x2L);
+        // PH2 e PH3 no I2C, com pull-up
+        trocar(sunxi_ccu + 0x8FCL, 0xFF00L, 0x2200L);
+        trocar(sunxi_ccu + 0x918L, 0xF0L, 0x50L);
+        // relógio e reset do TWI0
+        trocar(sunxi_ccu + 0x06CL, 0L, 0x1L);
+        trocar(sunxi_ccu + 0x2D8L, 0L, 0x1L);
+        esperar_us(100000);
+    }
+
+    // escreve no controle e espera o INT_FLAG. Retorna o estado, ou -1 se o tempo esgotar
+    int passo(longo controle) {
+        reg_def(base + 0x0C, controle);
+        longo fim = cpu_contador() + cpu_frequencia() / 100;
+        enquanto(cpu_contador() < fim) {
+            se((reg_ler(base + 0x0C) & 0x08L) != 0) {
+                retorne (int)reg_ler(base + 0x10);
+            }
+        }
+        retorne -1;
+    }
+
+    // envia um byte. 1 se o estado for o esperado
+    int enviar(int valor, int esperado) {
+        reg_def(base + 0x08, (longo)(valor & 255));
+        retorne (passo(0x48L) == esperado) ? 1 : 0;
+    }
+
+    // início(ou início repetido) e endereço. leitura: 0 ou 1. 0 = ok
+    int comecar(int endereco, int leitura) {
+        int estado = passo(0x68L);
+        se(estado != 0x08 && estado != 0x10) {
+            retorne 1;
+        }
+        se(enviar((endereco << 1) | leitura, (leitura == 1) ? 0x40 : 0x18) == 0) {
+            retorne 1;
+        }
+        retorne 0;
+    }
+
+    int enviar_dados(byte* dados, int n) {
+        por(int i = 0; i < n; i++) {
+            se(enviar(dados[i], 0x28) == 0) {
+                retorne 1;
+            }
+        }
+        retorne 0;
+    }
+
+    int receber_dados(byte* destino, int m) {
+        por(int i = 0; i < m; i++) {
+            // confirma todos, menos o último
+            int ultimo = (i == m - 1) ? 1 : 0;
+            se(passo((ultimo == 1) ? 0x48L : 0x4CL) != ((ultimo == 1) ? 0x58 : 0x50)) {
+                retorne 1;
+            }
+            destino[i] = (byte)reg_ler(base + 0x08);
+        }
+        retorne 0;
+    }
+
+    int transferir(int endereco, byte* dados, int n, byte* destino, int m) {
+        // reinicia o controlador e põe em 100 kHz
+        reg_def(base + 0x18, 1L);
+        esperar_us(100);
+        reg_def(base + 0x14, 0x59L);
+        int erro = 0;
+        se(n > 0 || m == 0) {
+            erro = comecar(endereco, 0);
+            se(erro == 0) {
+                erro = enviar_dados(dados, n);
+            }
+        }
+        se(erro == 0 && m > 0) {
+            erro = comecar(endereco, 1);
+            se(erro == 0) {
+                erro = receber_dados(destino, m);
+            }
+        }
+        // parada
+        reg_def(base + 0x0C, 0x58L);
+        esperar_us(100);
+        retorne erro;
+    }
+
+    @sobrepor
+    int escrever(int endereco, byte* dados, int n) {
+        retorne transferir(endereco, dados, n, nulo, 0);
+    }
+
+    @sobrepor
+    int ler(int endereco, byte* destino, int n) {
+        retorne transferir(endereco, nulo, 0, destino, n);
+    }
+
+    @sobrepor
+    int escrever_ler(int endereco, byte* dados, int n, byte* destino, int m) {
+        retorne transferir(endereco, dados, n, destino, m);
+    }
+}
+
+#classe ControladorI2cSunxi herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne dispositivo_e(d, "allwinner,sun6i-a31-i2c");
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        se(i2c_principal != nulo) {
+            retorne 1;
+        }
+        i2c_def(novo I2cSunxi(d.base));
+        retorne 0;
+    }
+}
+
+nulo i2c_sunxi_registrar() {
+    controlador_registrar(novo ControladorI2cSunxi);
+}

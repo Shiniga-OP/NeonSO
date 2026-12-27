@@ -21,6 +21,8 @@ Meu bootloader + kernel feito em FPB.
 * NC em EL0.
 * Vídeo para programas pelo dispositivo `/disp/video`: obter o tamanho, mapear o quadro e atualizar uma área.
 * Primeira etapa própria no Allwinner A33: relógios, RAM DDR3, energia(AXP223) e tela LCD.
+* Sistema completo no tablet A33: carga do kernel pelo microSD, toque, teclado na tela e NC.
+* Programas NE versão 2 com bibliotecas e módulos do kernel(compilados pelo `Makefile` só em ARM64).
 
 # Arquiteturas suportadas:
 * ARM64.
@@ -31,7 +33,7 @@ Meu bootloader + kernel feito em FPB.
 | Placa | Estado |
 |-------|--------|
 | QEMU `virt`(ARM64 e ARM32) | sistema |
-| Tablet Allwinner A33(Multilaser M7S) | só a primeira etapa, ainda não carrega o kernel |
+| Tablet Allwinner A33(Multilaser M7S), ARM32 | sistema, com teclado na tela |
 
 ## Drivers
 
@@ -40,7 +42,11 @@ Meu bootloader + kernel feito em FPB.
 3. Vídeo virtio-gpu(tamanho da tela, 32 bits).
 4. Teclado virtio-input(ABNT2, consulta direta).
 5. Quadrobuffer(`simple-framebuffer` da árvore de dispositivos).
-6. A33: RAM, microSD(só grava um setor), AXP223 e LCD paralelo 800x480.
+6. A33, primeira etapa: RAM, gravação de um setor no microSD, AXP223 e LCD paralelo 800x480.
+7. A33: leitura do microSD(MMC0, 1 bit, sem DMA).
+8. A33: I2C(TWI0, 100 kHz, sem interrupção).
+9. Toque Silead GSL1680, por consulta.
+10. Teclado na tela, usado quando não há outro teclado.
 
 ## Bibliotecas
 
@@ -54,26 +60,55 @@ Meu bootloader + kernel feito em FPB.
 | `make qemu` | ARM64 no QEMU |
 | `make qemu32` | ARM32 no QEMU(rodar `make limpar` antes) |
 | `make qemu-alto` | ARM64 com a carga fora do endereço padrão |
-| `make allwinner.bin` | primeira etapa do A33 |
+| `make allwinner.bin` | primeira etapa do A33(apagar antes se mudar algo fora de `boot/`) |
+| `make neon.dtb` | árvore de dispositivos do tablet |
 | `make gravar ler` | programas do Termux que gravam e leem o cartão |
 | `make limpar` | apaga os binários gerados pelo sistema do QEMU |
 
 ## Tablet A33
 
-1. `bash gravar.sh`: grava o `allwinner.bin` no setor 16 do microSD e zera o setor 62.
+Para compilar tudo:
+
+```
+make limpar
+rm -f allwinner.bin
+make allwinner.bin neon.dtb kernel.bin programas.tar modulos.tar ALVO=arm32-virt
+```
+
+Os arquivos precisam estar em `~/neon` no Termux.
+
+1. `bash gravar.sh`: grava a primeira etapa, a árvore, o kernel, os módulos e os programas no microSD, confere e zera o setor 62. A saída fica em `gravar.log`.
 2. Ligue o tablet com o cartão. A tela mostra faixas coloridas e quatro tempos em ms(cartão e RAM em cima, energia e tela embaixo). Embaixo de tudo, o número do chip(1667) e a RAM em MB.
 3. `bash ler.sh`: lê o resultado no setor 62 e apaga.
 
-O cartão precisa ter tabela MBR com as partições a partir do setor 63, ou nenhuma tabela. Cartão GPT é recusado.
+**Atenção:** se alguma partição começar antes do fim do que é gravado, o `gravar` apaga o setor 0, e com ele a tabela de partições. Use um cartão sem dados importantes.
+
+Cartão GPT é recusado, e também cartão formatado direto, sem tabela de partições.
 
 | Setor do cartão | Conteúdo |
 |-----------------|----------|
 | 16 | primeira etapa(no máximo 46 setores) |
 | 62 | resultado: etapa(1 entrou, 2 relógios, 3 RAM, 4 tela), chip, RAM, exceção e energia |
+| 100 | árvore de dispositivos(até 4 KB) |
+| 512 | kernel(até 1 MB) |
+| depois do kernel | módulos(até 64 KB) |
+| depois dos módulos | programas(até 2 MB) |
 
 O quadro da tela fica em `0x41000000`, 800x480, `x8r8g8b8`, 3200 bytes por linha.
 
 As partes de RAM, energia e tela foram adaptadas do U-Boot(GPL-2.0+).
+
+### Toque e teclado
+
+O teclado ocupa os 40% de baixo da tela. O toque é ajustado no nó `touchscreen@40` do `neon.dts`:
+
+| Propriedade | Uso |
+|-------------|-----|
+| `pino-ph` | pino PH que liga o chip |
+| `inverter-x`, `inverter-y` | 1 inverte o eixo |
+| `touchscreen-size-x`, `touchscreen-size-y` | valor cru do chip na borda final. Sem elas, vale o tamanho da tela. No M7S, X = 960 |
+| `toque-min-x`, `toque-min-y` | valor cru do chip na borda zero(padrão 0) |
+| `ajuste-y` | pixels somados ao Y da tela |
 
 ## Comandos
 
@@ -157,7 +192,8 @@ Os programas leem com `arg_contar()` e `arg_obter(i)`, de `biblis/args.fpb`. Por
 |-------|----------|
 | 0 | bootloader |
 | 512 | kernel(NE) |
-| 1536 | programas, em um `tar` no formato `ustar` |
+| depois do kernel | módulos, em um `tar` no formato `ustar` |
+| depois dos módulos | programas, em um `tar` no formato `ustar` |
 
 Para criar um programa, faça `sistema/programas/nome.fpb` e coloque `nome` em `PROGRAMAS` no `Makefile`.
 
@@ -220,14 +256,14 @@ nucleo/
     kernel.fpb
     chamadas/ chamadas de sistema
     cpu/ contrato da CPU, com arm32/ e arm64/
-    drivers/ disco, vídeo, teclado, UART, árvore de dispositivos e virtio/
+    drivers/ disco, vídeo, teclado, UART, I2C, toque, árvore de dispositivos, virtio/ e allwinner/
     entrada/ entrada do núcleo
     memoria/ páginas, `malocar` e RAM
     processos/ processos, escalonador e carga de programas
 sistema/
     biblis/ args, linha e sistema
     programas/ nc, ola, argumentos e retangulo
-    teclado/ ABNT2
+    teclado/ ABNT2 e teclado na tela
     tela/ cores, fonte, gráficos, texto e UTF-8
 ```
 
@@ -235,11 +271,11 @@ Para outra CPU: crie `nucleo/cpu/<arq>/` com as mesmas funções `cpu_*` e `mmu_
 
 ## Limitações
 
-* O sistema completo só roda na máquina `virt`, com 128 MB.
-* No A33 não há UART, e o kernel ainda não é carregado.
+* No A33 não há UART: as mensagens do kernel saem na tela.
+* No A33 o microSD é somente leitura pelo kernel.
+* No A33 há uma trava intermitente na entrada do NC, na troca de tabela de páginas. A causa não foi encontrada.
 * Um núcleo de processador.
 * No máximo 8 processos.
 * Registradores de ponto flutuante não são salvos na troca de processo.
 * Sistema de arquivos só para carregar programas, somente leitura.
-* Disco e código carregado sem manutenção de cache para placa real.
 * Pilhas fixas: 16 KB no bootloader, 64 KB no kernel.

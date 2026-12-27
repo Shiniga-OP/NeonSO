@@ -1,11 +1,17 @@
 // boot/familias/allwinner/entrada.fpb
-// primeira etapa: roda da SRAM, liga relógios, RAM e tela e volta. O resultado fica em 0x40 e no setor 62 do cartão:
-// etapa(1 entrou, 2 relógios, 3 RAM, 4 tela), número do chip, RAM em MB e exceção(0xFFFFFFFF = houve)
+// roda da SRAM: liga relógios, RAM e tela, testa a RAM, carrega a árvore e o kernel do cartão e salta.
+// O resultado fica em 0x40 e no setor 62:
+// etapa(1 entrou, 2 relógios, 3 RAM, 4 tela, 5 salto), número do chip, RAM em MB e exceção(0xFFFFFFFF = houve)
 #incluir "chips/a33.fpb"
 #incluir "ram.fpb"
 #incluir "sd.fpb"
 #incluir "axp223.fpb"
 #incluir "tela.fpb"
+
+#macro ARVORE_SETOR 100L #macrofim
+#macro ARVORE_DESTINO 0x40000000L #macrofim
+#macro NUCLEO_SETOR 512L #macrofim
+#macro NUCLEO_DESTINO 0x40200000L #macrofim
 
 longo chip_numero() {
     int* versao = (int*)0x01C00024L;
@@ -16,8 +22,75 @@ longo chip_numero() {
     retorne numero;
 }
 
+// amostra um endereço a cada 64 KB da RAM toda, e cada palavra do MB do kernel. 0 = ok
+int ram_testar(longo tam) {
+    por(longo e = 0; e < tam; e = e + 0x10000L) {
+        int* p = (int*)(0x40000000L + e);
+        p[0] = (int)(0x40000000L + e) ^ 0x5A5A5A5A;
+    }
+    por(longo e = 0; e < tam; e = e + 0x10000L) {
+        int* p = (int*)(0x40000000L + e);
+        se(p[0] != ((int)(0x40000000L + e) ^ 0x5A5A5A5A)) {
+            retorne 1;
+        }
+    }
+    int* bloco = (int*)NUCLEO_DESTINO;
+    por(int i = 0; i < 262144; i++) {
+        bloco[i] = i ^ 0x5A5A5A5A;
+    }
+    por(int i = 0; i < 262144; i++) {
+        se(bloco[i] != (i ^ 0x5A5A5A5A)) {
+            retorne 1;
+        }
+    }
+    retorne 0;
+}
+
+// 0 = ok, 2 = iniciar o cartão, 3 = ler a árvore, 4 = árvore inválida, 5 = cabeçalho do kernel, 6 = leitura do kernel
+// fica em 400 kHz: leva alguns segundos
+int carregar_do_cartao() {
+    int alta = sd_abrir();
+    se(alta < 0) {
+        retorne 2;
+    }
+    se(sd_ler_setores(alta, ARVORE_SETOR, 8, ARVORE_DESTINO) != 0) {
+        retorne 3;
+    }
+    int* arvore = (int*)ARVORE_DESTINO;
+    // 0xd00dfeed lido em little-endian
+    se(arvore[0] != (int)0xEDFE0DD0L) {
+        retorne 4;
+    }
+    se(sd_ler_setores(alta, NUCLEO_SETOR, 1, NUCLEO_DESTINO) != 0) {
+        retorne 5;
+    }
+    // "NE\0\1" e o tamanho total
+    int* cabecalho = (int*)NUCLEO_DESTINO;
+    int tam = cabecalho[1];
+    se(cabecalho[0] != 0x0100454E || tam <= 32 || tam > 1048576) {
+        retorne 5;
+    }
+    se(sd_ler_setores(alta, NUCLEO_SETOR, (tam + 511) / 512, NUCLEO_DESTINO) != 0) {
+        retorne 6;
+    }
+    retorne 0;
+}
+
+nulo saltar(longo entrada) {
+    // o Cortex-A7 precisa do bit SMP antes de ligar o cache de dados
+    longo actlr = #ler_reg<"p15, 0, r0, c1, c0, 1">;
+    #escrever_reg<"p15, 0, r0, c1, c0, 1", actlr | 0x40L>;
+    // frequência do contador, que aqui ninguém definiu
+    #escrever_reg<"p15, 0, r0, c14, c0, 0", 24000000L>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<LIMPAR_ICACHE>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
+    nulo* kernel = @(entrada);
+    kernel();
+}
+
 nulo inicio() {
-    tempo_ligar();
     int* resultado = (int*)0x40L;
     resultado[0] = 1;
     resultado[1] = 0;
@@ -26,37 +99,47 @@ nulo inicio() {
     longo chip = chip_numero();
     resultado[1] = (int)chip;
     sd_anotar(resultado);
-    int ms_cartao = tempo_ms();
-    se(chip == 0x1667L) {
-        a33_relogios();
-        resultado[0] = 2;
-        int antes = tempo_ms();
-        sd_anotar(resultado);
-        ms_cartao = ms_cartao + tempo_ms() - antes;
-        antes = tempo_ms();
-        longo tam = ram_iniciar(456L, 15291L);
-        int ms_ram = tempo_ms() - antes;
-        resultado[2] = (int)(tam >> 20);
-        resultado[0] = 3;
-        antes = tempo_ms();
-        sd_anotar(resultado);
-        ms_cartao = ms_cartao + tempo_ms() - antes;
-        se(tam != 0) {
-            int[4] energia;
-            antes = tempo_ms();
-            energia_ligar(energia);
-            int ms_energia = tempo_ms() - antes;
-            antes = tempo_ms();
-            sd_anotar(resultado, energia);
-            ms_cartao = ms_cartao + tempo_ms() - antes;
-            antes = tempo_ms();
-            // desenha antes de ligar, para a tela já acender com a imagem
-            tela_desenhar((int)chip, resultado[2]);
-            tela_ligar();
-            tela_tempos(ms_cartao, ms_ram, ms_energia, tempo_ms() - antes);
-            resultado[0] = 4;
-            sd_anotar(resultado, energia);
-        }
+    se(chip != 0x1667L) {
+        retorne;
     }
-    // termina como qualquer inicio: a chamada de sistema cai no trecho do egon.py, que volta
+    a33_relogios();
+    resultado[0] = 2;
+    sd_anotar(resultado);
+    longo tam = ram_iniciar(456L, 15291L);
+    resultado[2] = (int)(tam >> 20);
+    resultado[0] = 3;
+    sd_anotar(resultado);
+    se(tam == 0) {
+        retorne;
+    }
+    // antes de desenhar, porque o teste passa pelo quadro da tela
+    int erro = ram_testar(tam);
+    int[4] energia;
+    energia_ligar(energia);
+    // fundo preto com faixa azul: carregando
+    tela_retangulo(0, 0, 800, 480, (int)0xFF000000L);
+    tela_retangulo(0, 0, 800, 240, (int)0xFF0000FFL);
+    tela_ligar();
+    resultado[0] = 4;
+    sd_anotar(resultado, energia);
+
+    se(erro != 0) {
+        erro = 1;
+    } senao {
+        erro = carregar_do_cartao();
+    }
+    se(erro != 0) {
+        // faixa vermelha e um quadrado branco por número do erro
+        tela_retangulo(0, 0, 800, 240, (int)0xFFFF0000L);
+        por(int i = 0; i < erro; i++) {
+            tela_retangulo(100 + i * 100, 90, 60, 60, (int)0xFFFFFFFFL);
+        }
+        retorne;
+    }
+    resultado[0] = 5;
+    sd_anotar(resultado, energia);
+    // faixa verde: daqui em diante a tela é do kernel
+    tela_retangulo(0, 0, 800, 240, (int)0xFF00FF00L);
+    int* cabecalho = (int*)NUCLEO_DESTINO;
+    saltar((longo)cabecalho[2] & 0xFFFFFFFFL);
 }

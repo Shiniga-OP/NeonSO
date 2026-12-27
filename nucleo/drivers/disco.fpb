@@ -16,6 +16,43 @@
     }
 }
 
+// o tar dos módulos fica na primeira página depois do kernel.
+// o tamanho vem do cabeçalho NE, carregado junto com o kernel(o .bss está incluído)
+longo modulos_inicio() {
+    int* h = (int*)KERNEL_INICIO;
+    retorne (KERNEL_INICIO + h[1] + 4095) & -4096L;
+}
+
+// número em octal dos campos do tar
+longo ler_octal(car* campo, int tam) {
+    longo valor = 0;
+    por(int i = 0; i < tam; i++) {
+        se(campo[i] >= '0' && campo[i] <= '7') {
+            valor = valor * 8 + (campo[i] - '0');
+        }
+    }
+    retorne valor;
+}
+
+// no disco: kernel, tar dos módulos e tar dos programas, um depois do outro
+longo modulos_setor() {
+    int* h = (int*)KERNEL_INICIO;
+    retorne KERNEL_SETOR + ((h[1] + 511) >> 9);
+}
+
+// percorre o tar dos módulos que está na RAM
+longo programas_setor() {
+    longo inicio = modulos_inicio();
+    longo setores = 0;
+    car* cab = (car*)inicio;
+    enquanto(cab[0] != 0 && cab[257] == 'u') {
+        setores = setores + 1 + ((ler_octal((car*)((longo)cab + 124), 11) + 511) >> 9);
+        cab = (car*)(inicio + (setores << 9));
+    }
+    // o tar acaba com 2 setores zerados e é completado até um múltiplo de 20
+    retorne modulos_setor() + (setores + 21) / 20 * 20;
+}
+
 // o disco em uso. Nulo até um controlador chamar disco_def
 estatico Disco* disco_principal;
 
@@ -29,3 +66,4 @@ Disco* disco_procurar() {
 }
 
 #incluir "virtio/disco_virtio.fpb"
+#incluir "allwinner/disco_sunxi.fpb"

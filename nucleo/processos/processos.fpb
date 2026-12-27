@@ -10,7 +10,9 @@
 
 // carrega o NC como primeiro processo e entra nele
 nulo usuario_executar() {
+    escrever_tex("[partida]: 1 memória\n");
     memoria_iniciar();
+    escrever_tex("[partida]: 2 processo\n");
     proximo_pid = 0;
     int i = novo_processo();
     se(i < 0) {
@@ -20,16 +22,23 @@ nulo usuario_executar() {
     Processo* p = (Processo*)processos[i];
     // descritores 0, 1 e 2: o console
     disp_padrao(p.descritores);
+    escrever_tex("[partida]: 3 carregar o NC\n");
     se(carregar_no_bloco("nc", p.bloco) != 0) {
         liberar_processo(i);
         escrever_tex("nc não encontrado no disco\n");
         retorne;
     }
+    escrever_tex("[partida]: 4 preparar\n");
     preparar_inicio(p);
     // sem interrupções daqui até a entrada no usuário, senão elas sobrescrevem o estado salvo
     cpu_int_travar();
     atual = i;
     usuario_ativo = 1;
+    escrever_tex("[partida]: 5 entrar no NC\n");
+    mmu_espaco_conferir(p.espaco);
+    mmu_usar_nucleo();
+    escrever_tex("[mmu]: mesma tabela ok\n");
     mmu_espaco_usar(p.espaco);
+    escrever_tex("[partida]: 6 espaço trocado\n");
     cpu_entrar_usuario(p.sp, p.pc, p.estado_cpu);
 }

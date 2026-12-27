@@ -5,12 +5,12 @@
 // o kernel define kernel_retomar e kernel_sem_processos
 #incluir "../../plataforma.fpb"
 
-#se(CPU_ARM64)
-    #incluir "arm64/mmu_arm64.fpb"
-    #incluir "arm64/excecoes_arm64.fpb"
-    #incluir "arm64/config_arm64.fpb"
-#senaose(CPU_ARM32)
+#se(__ARM32__)
     #incluir "arm32/mmu_arm32.fpb"
     #incluir "arm32/excecoes_arm32.fpb"
     #incluir "arm32/config_arm32.fpb"
+#senao
+    #incluir "arm64/mmu_arm64.fpb"
+    #incluir "arm64/excecoes_arm64.fpb"
+    #incluir "arm64/config_arm64.fpb"
 #sefim

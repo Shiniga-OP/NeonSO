@@ -1,0 +1,50 @@
+// nucleo/drivers/i2c.fpb
+// interface do I2C. A implementação da placa vem de allwinner/
+#incluir "terminal.fpb"
+
+#classe I2c {
+    // 0 = ok
+    int escrever(int endereco, byte* dados, int n) {
+        retorne 1;
+    }
+
+    // 0 = ok
+    int ler(int endereco, byte* destino, int n) {
+        retorne 1;
+    }
+
+    // escreve e lê com início repetido. 0 = ok
+    int escrever_ler(int endereco, byte* dados, int n, byte* destino, int m) {
+        retorne 1;
+    }
+}
+
+// o barramento do toque. Nulo até um controlador chamar i2c_def
+estatico I2c* i2c_principal;
+
+nulo i2c_def(I2c* i) {
+    i2c_principal = i;
+}
+
+// lê o ID do GSL1680(registrador 0xFC)
+nulo toque_id() {
+    se(i2c_principal == nulo) {
+        retorne;
+    }
+    byte[1] reg;
+    byte[4] id;
+    reg[0] = (byte)0xFC;
+    se(i2c_principal.escrever_ler(0x40, reg, 1, id, 4) != 0) {
+        escrever_tex("[toque]: falha ao ler o ID\n");
+        retorne;
+    }
+    longo valor = 0;
+    por(int i = 3; i >= 0; i--) {
+        valor = valor * 256 + (id[i] & 255);
+    }
+    escrever_tex("[toque]: ID ");
+    escrever_hex(valor);
+    escrever_tex("\n");
+}
+
+#incluir "allwinner/i2c_sunxi.fpb"

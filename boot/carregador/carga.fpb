@@ -9,6 +9,27 @@ estatico byte[512] ne_buf;
 // endereço de entrada lido do cabeçalho NE, usado pelo boot.fpb
 estatico longo ne_entrada;
 
+// copia o tar dos módulos para a RAM, um arquivo por vez, até o cabeçalho vazio
+nulo carregar_modulos() {
+    longo destino = modulos_inicio();
+    longo setor = modulos_setor();
+    car* cab = (car*)destino;
+    Disco* d = disco_procurar();
+    enquanto(d.ler_setores(setor, 1L, (longo)cab) == 0) {
+        se(cab[0] == 0 || cab[257] != 'u') {
+            retorne;
+        }
+        longo n = (ler_octal((car*)((longo)cab + 124), 11) + 511) >> 9;
+        se(d.ler_setores(setor + 1, n, (longo)cab + 512) != 0) {
+            pare;
+        }
+        setor = setor + 1 + n;
+        cab = (car*)((longo)cab + ((n + 1) << 9));
+    }
+    cab[0] = 0;
+    escrever_tex("[ERRO]: falha ao ler os módulos\n");
+}
+
 // carrega o kernel(cabeçalho NE em KERNEL_SETOR) em KERNEL_INICIO. 0 = ok
 int carregar_kernel() {
     Disco* d = disco_procurar();

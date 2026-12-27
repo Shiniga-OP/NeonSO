@@ -9,8 +9,8 @@
 // constantes: CPU_NREGS, CPU_REG_RET, CPU_ESTADO_USUARIO
 #incluir "../../plataforma.fpb"
 
-#se(CPU_ARM64)
-    #incluir "arm64/cpu_arm64.fpb"
-#senaose(CPU_ARM32)
+#se(__ARM32__)
     #incluir "arm32/cpu_arm32.fpb"
+#senao
+    #incluir "arm64/cpu_arm64.fpb"
 #sefim

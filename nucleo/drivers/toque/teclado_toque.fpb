@@ -1,0 +1,63 @@
+// nucleo/drivers/toque/teclado_toque.fpb
+// um Teclado feito de toque: entrega eventos crus
+#incluir "../teclado.fpb"
+#incluir "../toque.fpb"
+#incluir "../video.fpb"
+#incluir "../../../sistema/tela/texto.fpb"
+#incluir "../../../sistema/teclado/teclado_virtual.fpb"
+
+#classe TecladoToque herda Teclado {
+    int apertada;
+    int maiuscula;
+
+    @sobrepor
+    int iniciar() {
+        apertada = 0;
+        maiuscula = 0;
+        int* q = (int*)quadro_obter();
+        se(q != nulo) {
+            con_reservar(video_altura() * 4 / 10);
+            tv_desenhar(q, video_bytes_linha() / 4, video_largura(), video_altura());
+            att_area(0, video_altura() * 6 / 10, video_largura(), video_altura() * 4 / 10);
+        }
+        se(toque_principal == nulo) {
+            retorne 1;
+        }
+        retorne toque_principal.iniciar();
+    }
+
+    @sobrepor
+    int ler_evento() {
+        int[2] p;
+        int c = 0;
+        int tocando = (toque_ler(p) == 1) ? 1 : 0;
+        se(tocando == 1) {
+            c = tv_codigo(p[0], p[1], video_largura(), video_altura());
+        }
+        se(apertada == 0 && c != 0) {
+            apertada = c;
+            // maiuscula: um toque liga, outro desliga
+            se(c == 42) {
+                maiuscula = 1 - maiuscula;
+                retorne (42 << 8) | maiuscula;
+            }
+            retorne (c << 8) | 1;
+        }
+        // a tecla só solta quando o dedo sai: tremida não troca de tecla
+        se(apertada != 0 && tocando == 0) {
+            int solta = apertada;
+            apertada = 0;
+            se(solta != 42) {
+                retorne solta << 8;
+            }
+        }
+        retorne -1;
+    }
+}
+
+// só assume se não há outro teclado (no QEMU fica o virtio)
+nulo teclado_toque_registrar() {
+    se(teclado_principal == nulo && toque_principal != nulo) {
+        teclado_def(novo TecladoToque);
+    }
+}

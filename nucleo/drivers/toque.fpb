@@ -1,0 +1,41 @@
+// nucleo/drivers/toque.fpb
+// interface do toque: só a posição do dedo. O chip vem de toque/
+#incluir "../../plataforma.fpb"
+
+#classe Toque {
+    // 0 = ok
+    int iniciar() {
+        retorne 1;
+    }
+
+    // 1 se há um dedo (p[0] = x, p[1] = y, em pixels), 0 se não
+    int ler(int* p) {
+        retorne 0;
+    }
+}
+
+// dá tabela de métodos à Toque
+#classe ToqueNulo herda Toque {
+    @sobrepor
+    int iniciar() {
+        retorne 1;
+    }
+
+    @sobrepor
+    int ler(int* p) {
+        retorne 0;
+    }
+}
+
+estatico Toque* toque_principal;
+
+nulo toque_def(Toque* t) {
+    toque_principal = t;
+}
+
+int toque_ler(int* p) {
+    se(toque_principal == nulo) {
+        retorne 0;
+    }
+    retorne toque_principal.ler(p);
+}

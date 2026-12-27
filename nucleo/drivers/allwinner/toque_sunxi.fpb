@@ -1,0 +1,27 @@
+// nucleo/drivers/allwinner/toque_sunxi.fpb
+// como o A33 liga o GSL: um pino PH, dito na árvore
+#incluir "disco_sunxi.fpb"
+#incluir "../toque/gsl.fpb"
+
+#classe ToqueGslSunxi herda ToqueGsl {
+    @sobrepor
+    nulo energia() {
+        int* dados = (int*)(sunxi_ccu + 0x90CL);
+        int pino = dtb_valor("silead,gsl1680", "pino-ph", 1);
+        int bit = 1 << pino;
+        // o pino começa desligado: põe como saída
+        int* modo = (int*)(sunxi_ccu + 0x8FCL + (longo)(pino >> 3) * 4);
+        int desloc = (pino & 7) * 4;
+        modo[0] = (modo[0] & ~(7 << desloc)) | (1 << desloc);
+        dados[0] = dados[0] & ~bit;
+        toque_esperar_ms(20);
+        dados[0] = dados[0] | bit;
+        toque_esperar_ms(50);
+    }
+}
+
+nulo toque_sunxi_registrar() {
+    se(i2c_principal != nulo) {
+        toque_def(novo ToqueGslSunxi);
+    }
+}

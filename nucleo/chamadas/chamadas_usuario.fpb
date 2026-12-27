@@ -94,10 +94,17 @@ nulo esperar_filho(longo* q) {
     processos_preemptar(q);
 }
 
+// diagnóstico: 1 = o NC já fez alguma chamada
+estatico int chamou;
+
 // chamada de sistema vinda do EL0
 nulo processos_chamada(longo* q) {
     Processo* p = (Processo*)processos[atual];
     longo num = cpu_num_chamada(q);
+    se(chamou == 0) {
+        chamou = 1;
+        escrever_tex("[partida]: 7 o NC rodou\n");
+    }
     se(num == CHAMADA_ESCREVER) {
         fd_transferir(p, q, 1);
         retorne;

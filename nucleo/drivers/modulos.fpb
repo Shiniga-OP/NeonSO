@@ -1,0 +1,143 @@
+// nucleo/drivers/modulos.fpb
+// carrega um módulo NE versão 2 (sem dependências) no espaço do kernel
+#incluir "~texs.fpb"
+#incluir "disco.fpb"
+#incluir "../processos/carregador.fpb"
+#incluir "../memoria/paginas.fpb"
+#incluir "../memoria/memoria.fpb"
+#incluir "../cpu/cpu.fpb"
+#incluir "terminal.fpb"
+#incluir "controlador.fpb"
+#incluir "teclado.fpb"
+#incluir "video.fpb"
+#incluir "virtio/virtio.fpb"
+
+#macro SIMBOLO(f)
+    se(texcomp(nome, __TEXTO(f)) == 1) {
+        nulo* p = @f;
+        retorne (longo)p;
+    }
+#macrofim
+
+// o que o kernel oferece aos módulos. 0 = não existe
+longo modulo_simbolo(car* nome) {
+    SIMBOLO(escrever_tex)
+    SIMBOLO(escrever_hex)
+    SIMBOLO(malocar)
+    SIMBOLO(controlador_registrar)
+    SIMBOLO(teclado_def)
+    SIMBOLO(teclado_procurar)
+    SIMBOLO(virtio_serve)
+    SIMBOLO(virtio_iniciar)
+    SIMBOLO(para_fisico)
+    SIMBOLO(escrever_decimal)
+    SIMBOLO(memoria_iniciar)
+    SIMBOLO(paginas_reservar)
+    SIMBOLO(paginas_alocar)
+    SIMBOLO(quadro_obter)
+    SIMBOLO(video_def)
+    SIMBOLO(video_procurar)
+    SIMBOLO(video_largura)
+    SIMBOLO(video_altura)
+    SIMBOLO(video_bytes_linha)
+    SIMBOLO(video_def_tamanho)
+    SIMBOLO(video_def_quadro)
+    retorne 0;
+}
+
+// copia, reloca e chama "entrada". 0 = ok
+longo modulo_ligar(int* h, car* entrada) {
+    // memória total, dependências
+    se(h[6] > h[9] || h[7] + h[8] > h[9] || h[14] != 0) {
+        retorne ERRO_ARG_INVALIDO;
+    }
+    int ordem = 0;
+    enquanto(ordem < ORDEM_MAX && (4096L << ordem) < h[9]) {
+        ordem++;
+    }
+    se((4096L << ordem) < h[9]) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    // vem zerado
+    longo bloco = paginas_alocar(ordem);
+    se(bloco == 0) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    byte* destino = (byte*)bloco;
+    byte* origem = (byte*)((longo)h + 64);
+    por(longo k = 0; k < h[6]; k++) {
+        destino[k] = origem[k];
+    }
+    por(longo k = 0; k < h[8]; k++) {
+        destino[h[7] + k] = origem[h[6] + k];
+    }
+    int* s = (int*)ne2_simbolos(h);
+    por(int r = 0; r < h[12]; r++) {
+        longo rel = ne2_relocacoes(h) + r * 16;
+        longo onde = ne2_ler32(rel);
+        longo simbolo = ne2_ler32(rel + 4);
+        longo valor = ne2_ler32(rel + 8) | (ne2_ler32(rel + 12) << 32);
+        se(onde + 8 > h[9] || simbolo > h[13]) {
+            paginas_liberar(bloco);
+            retorne ERRO_ARG_INVALIDO;
+        }
+        longo base = bloco;
+        se(simbolo != 0) {
+            longo k = simbolo - 1;
+            car* nome = (car*)(ne2_nomes(h) + s[k * 2]);
+            se(s[k * 2 + 1] != 0) {
+                base = bloco + s[k * 2 + 1];
+            } senao {
+                base = modulo_simbolo(nome);
+            }
+            se(base == 0) {
+                escrever_tex("[módulo]: símbolo indefinido ");
+                escrever_tex(nome);
+                escrever_tex("\n");
+                paginas_liberar(bloco);
+                retorne ERRO_ARG_INVALIDO;
+            }
+        }
+        ne2_gravar_ponteiro(bloco + onde, base + valor);
+    }
+    cpu_sincronizar_codigo();
+    por(int k = 0; k < h[13]; k++) {
+        se(s[k * 2 + 1] != 0 && texcomp((car*)(ne2_nomes(h) + s[k * 2]), entrada) == 1) {
+            nulo* f = (nulo*)(bloco + s[k * 2 + 1]);
+            f();
+            retorne 0;
+        }
+    }
+    paginas_liberar(bloco);
+    retorne ERRO_NAO_EXISTE;
+}
+
+// liga todos os módulos do tar que o bootloader deixou na RAM.
+// a entrada de "nome.ne" é "nome_registrar"
+nulo modulos_carregar() {
+    longo pos = modulos_inicio();
+    enquanto(1 == 1) {
+        car* cab = (car*)pos;
+        se(cab[0] == 0 || cab[257] != 'u') {
+            retorne;
+        }
+        longo tam = ler_octal((car*)(pos + 124), 11);
+        car[128] entrada;
+        int n = 0;
+        enquanto(n < 100 && cab[n] != 0 && cab[n] != '.') {
+            entrada[n] = cab[n];
+            n++;
+        }
+        car* sufixo = "_registrar";
+        por(int k = 0; k <= 10; k++) {
+            entrada[n + k] = sufixo[k];
+        }
+        int* h = (int*)(pos + 512);
+        se(tam < 64 || h[0] != 0x0200454E || h[4] != 2 || modulo_ligar(h, entrada) != 0) {
+            escrever_tex("[módulo]: não carregou ");
+            escrever_tex(cab);
+            escrever_tex("\n");
+        }
+        pos = pos + 512 + ((tam + 511) & -512L);
+    }
+}

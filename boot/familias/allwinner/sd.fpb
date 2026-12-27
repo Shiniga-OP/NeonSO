@@ -1,5 +1,5 @@
 // boot/familias/allwinner/sd.fpb
-// grava o resultado no setor 62 do microSD(MMC0, 1 bit, 400 kHz, sem DMA)
+// microSD no MMC0, 1 bit, sem DMA: grava o resultado no setor 62 e lê o kernel
 #incluir "../../carregador/operacoes.fpb"
 
 #macro SD 0x01C0F000L #macrofim
@@ -70,10 +70,10 @@ int sd_iniciar_controlador() {
     retorne 0;
 }
 
-// 0 = ok
-int sd_gravar_setor(longo setor, int* dados) {
+// -1 = erro, 0 = cartão endereçado em bytes, 1 = em setores
+int sd_abrir() {
     se(sd_iniciar_controlador() != 0) {
-        retorne 1;
+        retorne -1;
     }
     sd_comando(0L, 0x8000L, 0L);
     // cartões antigos não respondem ao CMD8
@@ -82,38 +82,47 @@ int sd_gravar_setor(longo setor, int* dados) {
     longo ocr = 0;
     por(int i = 0; i < 500 && (ocr & 0x80000000L) == 0; i++) {
         se(sd_comando(55L, 0x140L, 0L) != 0) {
-            retorne 1;
+            retorne -1;
         }
         se(sd_comando(41L, 0x40L, (novo_cartao == 1) ? 0x40FF8000L : 0x00FF8000L) != 0) {
-            retorne 1;
+            retorne -1;
         }
         ocr = sd_ler(SD + 0x20);
         pausar(100000);
     }
     se((ocr & 0x80000000L) == 0) {
-        retorne 1;
+        retorne -1;
     }
     se(sd_comando(2L, 0x1C0L, 0L) != 0) {
-        retorne 1;
+        retorne -1;
     }
     se(sd_comando(3L, 0x140L, 0L) != 0) {
-        retorne 1;
+        retorne -1;
     }
     longo rca = sd_ler(SD + 0x20) & 0xFFFF0000L;
     se(sd_comando(7L, 0x140L, rca) != 0) {
-        retorne 1;
+        retorne -1;
     }
     se(sd_livre(SD + 0x3C, 0x200L) != 0) {
-        retorne 1;
+        retorne -1;
     }
     se(sd_comando(16L, 0x140L, 512L) != 0) {
+        retorne -1;
+    }
+    retorne ((ocr & 0x40000000L) != 0) ? 1 : 0;
+}
+
+// 0 = ok
+int sd_gravar_setor(longo setor, int* dados) {
+    int alta = sd_abrir();
+    se(alta < 0) {
         retorne 1;
     }
 
     reg_escrever(SD + 0x10, 512L);
     reg_escrever(SD + 0x14, 512L);
     // cartão sem alta capacidade usa endereço em bytes
-    longo arg = ((ocr & 0x40000000L) != 0) ? setor : setor * 512;
+    longo arg = (alta == 1) ? setor : setor * 512;
     se(sd_comando(24L, 0x2740L, arg) != 0) {
         retorne 1;
     }
@@ -127,6 +136,43 @@ int sd_gravar_setor(longo setor, int* dados) {
         retorne 1;
     }
     retorne sd_livre(SD + 0x3C, 0x200L);
+}
+
+nulo sd_atualizar_relogio() {
+    reg_escrever(SD + 0x18, 0x80202000L);
+    sd_livre(SD + 0x18, 0x80000000L);
+}
+
+// de 400 kHz para 24 MHz, depois do cartão iniciado
+nulo sd_acelerar() {
+    reg_escrever(SD + 0x04, 0L);
+    sd_atualizar_relogio();
+    reg_escrever(0x01C20088L, 0x80500000L);
+    reg_escrever(SD + 0x04, 0x10000L);
+    sd_atualizar_relogio();
+}
+
+// lê "conta" setores, um por comando. Precisa do sd_abrir antes. 0 = ok
+int sd_ler_setores(int alta, longo setor, int conta, longo destino) {
+    int* saida = (int*)destino;
+    por(int k = 0; k < conta; k++) {
+        reg_escrever(SD + 0x10, 512L);
+        reg_escrever(SD + 0x14, 512L);
+        longo arg = (alta == 1) ? setor + k : (setor + k) * 512;
+        se(sd_comando(17L, 0x2340L, arg) != 0) {
+            retorne 1;
+        }
+        por(int i = 0; i < 128; i++) {
+            se(sd_livre(SD + 0x3C, 0x4L) != 0) {
+                retorne 1;
+            }
+            saida[k * 128 + i] = (int)sd_ler(SD + 0x200);
+        }
+        se(sd_aviso(0x8L) != 0) {
+            retorne 1;
+        }
+    }
+    retorne 0;
 }
 
 // marca, etapa, chip, RAM em MB, exceção e, se houver, os 4 valores da energia
