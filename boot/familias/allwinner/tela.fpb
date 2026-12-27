@@ -1,0 +1,185 @@
+// boot/familias/allwinner/tela.fpb
+// tela LCD paralela 800x480 do A33, adaptado do U-Boot(sunxi_display.c, lcdc.c e q8_a33_tablet_800x480, GPL-2.0+)
+// precisa da RAM ligada e da energia(DC1SW e DLDO1) já ligada
+#incluir "../../carregador/operacoes.fpb"
+
+#macro TELA_CCM 0x01C20000L #macrofim
+#macro TELA_PIO 0x01C20800L #macrofim
+#macro TELA_BE 0x01E60000L #macrofim
+#macro TELA_LCD 0x01C0C000L #macrofim
+// quadro de pixels XRGB8888 na RAM
+#macro TELA_QUADRO 0x41000000L #macrofim
+#macro TELA_ESPERA_MS 50 #macrofim
+
+// timer 0 do A33 contando para baixo a 24 MHz, não depende do relógio do processador
+nulo tempo_ligar() {
+    reg_escrever(0x01C20C14L, 0xFFFFFFFFL);
+    reg_escrever(0x01C20C10L, 0x6L);
+    pausar(100);
+    reg_trocar(0x01C20C10L, 0L, 0x1L);
+}
+
+// milissegundos desde o tempo_ligar
+int tempo_ms() {
+    int* atual = (int*)0x01C20C18L;
+    longo passou = 0xFFFFFFFFL - ((longo)atual[0] & 0xFFFFFFFFL);
+    retorne (int)(passou / 24000);
+}
+
+nulo tempo_esperar(int ms) {
+    int inicio_ms = tempo_ms();
+    enquanto(tempo_ms() - inicio_ms < ms) {
+    }
+}
+
+nulo tela_retangulo(int x, int y, int l, int a, int cor) {
+    int* quadro = (int*)TELA_QUADRO;
+    por(int j = y; j < y + a; j++) {
+        por(int i = x; i < x + l; i++) {
+            quadro[j * 800 + i] = cor;
+        }
+    }
+}
+
+// desenho 3x5 de cada dígito hexadecimal, bit 14 é o canto de cima à esquerda
+int tela_forma(int d) {
+    se(d == 0) { retorne 0x7B6F; }
+    se(d == 1) { retorne 0x2C97; }
+    se(d == 2) { retorne 0x73E7; }
+    se(d == 3) { retorne 0x73CF; }
+    se(d == 4) { retorne 0x5BC9; }
+    se(d == 5) { retorne 0x79CF; }
+    se(d == 6) { retorne 0x79EF; }
+    se(d == 7) { retorne 0x7249; }
+    se(d == 8) { retorne 0x7BEF; }
+    se(d == 9) { retorne 0x7BCF; }
+    se(d == 10) { retorne 0x2BED; }
+    se(d == 11) { retorne 0x6BAE; }
+    se(d == 12) { retorne 0x3923; }
+    se(d == 13) { retorne 0x6B6E; }
+    se(d == 14) { retorne 0x79A7; }
+    retorne 0x79A4;
+}
+
+// escreve "casas" dígitos de "valor" na base dada, cada um com 60x100 pixels
+nulo tela_numero(int x, int y, int valor, int base, int casas) {
+    por(int c = casas - 1; c >= 0; c--) {
+        int forma = tela_forma(valor % base);
+        valor = valor / base;
+        por(int p = 0; p < 15; p++) {
+            se((forma & (0x4000 >> p)) != 0) {
+                tela_retangulo(x + c * 80 + (p % 3) * 20, y + (p / 3) * 20, 20, 20, (int)0xFFFFFFFFL);
+            }
+        }
+    }
+}
+
+nulo tela_desenhar(int chip, int ram_mb) {
+    tela_retangulo(0, 0, 800, 480, (int)0xFF000000L);
+    int[8] cores;
+    cores[0] = (int)0xFFFFFFFFL;
+    cores[1] = (int)0xFFFFFF00L;
+    cores[2] = (int)0xFF00FFFFL;
+    cores[3] = (int)0xFF00FF00L;
+    cores[4] = (int)0xFFFF00FFL;
+    cores[5] = (int)0xFFFF0000L;
+    cores[6] = (int)0xFF0000FFL;
+    cores[7] = (int)0xFF404040L;
+    por(int i = 0; i < 8; i++) {
+        tela_retangulo(i * 100, 0, 100, 240, cores[i]);
+    }
+    tela_numero(80, 300, chip, 16, 4);
+    tela_numero(500, 300, ram_mb, 10, 3);
+}
+
+nulo tela_ligar() {
+    // PH0(brilho), PH6(luz) e PH7(energia da tela) como saída. PH0 é ativo em 0
+    reg_trocar(TELA_PIO + 0xFC, 0xFF00000FL, 0x11000001L);
+    reg_trocar(TELA_PIO + 0x10C, 0xC0L, 0x1L);
+    tempo_esperar(TELA_ESPERA_MS);
+    reg_trocar(TELA_PIO + 0x10C, 0L, 0x80L);
+    tempo_esperar(TELA_ESPERA_MS);
+
+    // motor de exibição: reset, relógio e acesso à RAM
+    reg_trocar(TELA_CCM + 0x2C4, 0L, 0x1000L);
+    reg_trocar(TELA_CCM + 0x64, 0L, 0x1000L);
+    reg_trocar(TELA_CCM + 0x100, 0L, 0x04000000L);
+    reg_escrever(TELA_CCM + 0x104, 0x82000003L);
+    por(longo r = 0x800; r < 0x1000; r = r + 4) {
+        reg_escrever(TELA_BE + r, 0L);
+    }
+    reg_trocar(TELA_BE + 0x800, 0L, 0x1L);
+
+    // TCON: reset, relógio e tudo desligado
+    reg_trocar(TELA_CCM + 0x2C4, 0L, 0x10L);
+    reg_trocar(TELA_CCM + 0x64, 0L, 0x10L);
+    reg_escrever(TELA_LCD, 0L);
+    reg_escrever(TELA_LCD + 0x04, 0L);
+    reg_trocar(TELA_LCD + 0x44, 0xF0000000L, 0L);
+    reg_escrever(TELA_LCD + 0x8C, 0xFFFFFFFFL);
+    reg_escrever(TELA_LCD + 0xF4, 0xFFFFFFFFL);
+
+    // SAT e DRC precisam de relógio mesmo sem uso
+    reg_trocar(TELA_CCM + 0x2C4, 0L, 0x06000000L);
+    reg_escrever(TELA_CCM + 0x180, 0x82000003L);
+
+    // camada 0: 800x480, 32 bits. O endereço é em bits, a partir do começo da RAM
+    reg_escrever(TELA_BE + 0x808, 0x01DF031FL);
+    reg_escrever(TELA_BE + 0x810, 0x01DF031FL);
+    reg_escrever(TELA_BE + 0x840, 800L * 32);
+    reg_escrever(TELA_BE + 0x850, (TELA_QUADRO - 0x40000000L) << 3);
+    reg_escrever(TELA_BE + 0x860, 0L);
+    reg_escrever(TELA_BE + 0x8A0, 0x900L);
+    reg_trocar(TELA_BE + 0x800, 0L, 0x100L);
+
+    // PD0 a PD27 no LCD
+    reg_escrever(TELA_PIO + 0x6C, 0x22222222L);
+    reg_escrever(TELA_PIO + 0x70, 0x22222222L);
+    reg_escrever(TELA_PIO + 0x74, 0x22222222L);
+    reg_trocar(TELA_PIO + 0x78, 0xFFFFL, 0x2222L);
+
+    // PLL3 em 198 MHz, dividido por 6 = 33 MHz por pixel
+    reg_escrever(TELA_CCM + 0x10, 0x81004107L);
+    pausar(100000);
+    reg_escrever(TELA_CCM + 0x118, 0x80000000L);
+
+    reg_trocar(TELA_LCD, 0x1L, 0L);
+    reg_escrever(TELA_LCD + 0x40, 0x800001E0L);
+    reg_escrever(TELA_LCD + 0x44, 0xF0000006L);
+    reg_escrever(TELA_LCD + 0x48, 0x031F01DFL);
+    reg_escrever(TELA_LCD + 0x4C, 0x041E0057L);
+    reg_escrever(TELA_LCD + 0x50, 0x041A001FL);
+    reg_escrever(TELA_LCD + 0x54, 0L);
+    reg_escrever(TELA_LCD + 0x58, 0L);
+    reg_escrever(TELA_LCD + 0x60, 0L);
+
+    // 18 bits na tela, com pontilhado
+    por(longo r = 0x14; r < 0x2C; r = r + 4) {
+        reg_escrever(TELA_LCD + r, 0x11111111L);
+    }
+    reg_escrever(TELA_LCD + 0x2C, 0x01010000L);
+    reg_escrever(TELA_LCD + 0x30, 0x15151111L);
+    reg_escrever(TELA_LCD + 0x34, 0x57575555L);
+    reg_escrever(TELA_LCD + 0x38, 0x7F7F7777L);
+    reg_escrever(TELA_LCD + 0x10, 0x80000000L);
+    reg_escrever(TELA_LCD + 0x88, 0L);
+    reg_escrever(TELA_LCD + 0x8C, 0L);
+
+    // carrega a camada e começa
+    reg_trocar(TELA_BE + 0x870, 0L, 0x1L);
+    reg_trocar(TELA_BE + 0x800, 0L, 0x2L);
+    reg_trocar(TELA_LCD, 0L, 0x80000000L);
+
+    // só acende depois de alguns quadros
+    tempo_esperar(TELA_ESPERA_MS);
+    reg_trocar(TELA_PIO + 0x10C, 0x1L, 0x40L);
+}
+
+// tempos em ms: cartão e RAM em cima, energia e tela embaixo
+nulo tela_tempos(int cartao, int ram, int energia, int tela) {
+    tela_retangulo(0, 0, 800, 240, (int)0xFF000000L);
+    tela_numero(0, 10, cartao, 10, 5);
+    tela_numero(420, 10, ram, 10, 5);
+    tela_numero(0, 130, energia, 10, 5);
+    tela_numero(420, 130, tela, 10, 5);
+}

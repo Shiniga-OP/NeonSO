@@ -1,11 +1,11 @@
 # Neon
-- versão 0.0.2
+- versão 0.0.3
 
 Meu bootloader + kernel feito em FPB.
 
 ## Feito
 
-* Bootloader com linha de comando mínima pela UART.
+* Bootloader que carrega o kernel e salta direto para ele.
 * Troca de EL2 para EL1(`eret`), liberando temporizador e contador físicos.
 * Carregamento do kernel pelo disco VirtIO(formato NE).
 * Vetores de exceção configurados.
@@ -16,35 +16,66 @@ Meu bootloader + kernel feito em FPB.
 * Console em tela de 128x96 caracteres.
 * Alocador de páginas(pares, blocos de 4 KB a 2 MB) e `malocar` em cima dele.
 * Processos em EL0, cada um com 2 MB e tabela de páginas própria, com troca pelo temporizador.
-* Chamadas de sistema no padrão Linux ARM64.
+* Chamadas de sistema com os números do Linux(ARM64 e ARM32).
 * Programas carregados pelo nome, de um arquivo `tar` no disco.
 * NC em EL0.
+* Vídeo para programas pelo dispositivo `/disp/video`: obter o tamanho, mapear o quadro e atualizar uma área.
+* Primeira etapa própria no Allwinner A33: relógios, RAM DDR3, energia(AXP223) e tela LCD.
 
 # Arquiteturas suportadas:
 * ARM64.
 * ARM32.
 
+# Placas
+
+| Placa | Estado |
+|-------|--------|
+| QEMU `virt`(ARM64 e ARM32) | sistema |
+| Tablet Allwinner A33(Multilaser M7S) | só a primeira etapa, ainda não carrega o kernel |
+
 ## Drivers
 
 1. Terminal virt UART.
 2. Disco VirtIO(virtio-blk).
-3. Vídeo Virt-GPU(1024x768, 32 bits).
+3. Vídeo virtio-gpu(tamanho da tela, 32 bits).
 4. Teclado virtio-input(ABNT2, consulta direta).
+5. Quadrobuffer(`simple-framebuffer` da árvore de dispositivos).
+6. A33: RAM, microSD(só grava um setor), AXP223 e LCD paralelo 800x480.
 
 ## Bibliotecas
 
 * Escritor de texto em tela(UTF-8, letras acentuadas aparecem sem acento).
 * Fonte padrão 8x8(caracteres 32 a 126).
 
+## Compilar
+
+| Comando | Resultado |
+|---------|-----------|
+| `make qemu` | ARM64 no QEMU |
+| `make qemu32` | ARM32 no QEMU(rodar `make limpar` antes) |
+| `make qemu-alto` | ARM64 com a carga fora do endereço padrão |
+| `make allwinner.bin` | primeira etapa do A33 |
+| `make gravar ler` | programas do Termux que gravam e leem o cartão |
+| `make limpar` | apaga os binários gerados pelo sistema do QEMU |
+
+## Tablet A33
+
+1. `bash gravar.sh`: grava o `allwinner.bin` no setor 16 do microSD e zera o setor 62.
+2. Ligue o tablet com o cartão. A tela mostra faixas coloridas e quatro tempos em ms(cartão e RAM em cima, energia e tela embaixo). Embaixo de tudo, o número do chip(1667) e a RAM em MB.
+3. `bash ler.sh`: lê o resultado no setor 62 e apaga.
+
+O cartão precisa ter tabela MBR com as partições a partir do setor 63, ou nenhuma tabela. Cartão GPT é recusado.
+
+| Setor do cartão | Conteúdo |
+|-----------------|----------|
+| 16 | primeira etapa(no máximo 46 setores) |
+| 62 | resultado: etapa(1 entrou, 2 relógios, 3 RAM, 4 tela), chip, RAM, exceção e energia |
+
+O quadro da tela fica em `0x41000000`, 800x480, `x8r8g8b8`, 3200 bytes por linha.
+
+As partes de RAM, energia e tela foram adaptadas do U-Boot(GPL-2.0+).
+
 ## Comandos
-
-### Bootloader
-
-| Tecla | Ação |
-|-------|------|
-| `a` | lista os comandos |
-| `s` | status do bootloader |
-| `e` | carrega e executa o kernel |
 
 ### NeonComando
 
@@ -53,48 +84,60 @@ O kernel inicia o shell como primeiro processo.
 | Comando | Ação |
 |---------|------|
 | `ajuda` | lista os comandos |
-| `versao` | versão do sistema |
+| `versao` | versão do Neon Comando(0.0.1) |
 | `eco <texto>` | repete o texto |
 | `tempo` | segundos desde a inicialização |
-| `sair` | encerra o NC e vai para o console do núcleo |
-| nome de programa | executa o programa do disco e espera ele terminar |
+| `sair` | encerra o NC. Sem processos restantes, o sistema para |
+| `<programa> [argumentos]` | executa o programa do disco e espera ele terminar |
 
-### Console do núcleo
+Uma linha aceita até 127 bytes e 16 palavras.
 
-Aparece quando o NC termina ou não é encontrado.
+## Programas
 
-| Comando | Ação |
-|---------|------|
-| `ajuda` | lista os comandos |
-| `versao` | versão do kernel |
-| `limpar` | limpa a tela |
-| `eco <texto>` | repete o texto |
-| `fundo <cor>` | muda a cor do fundo |
-| `letra <cor>` | muda a cor da letra |
-| `tempo` | segundos desde a inicialização |
-| `memoria` | memória livre |
-| `memteste` | aloca e libera blocos |
-| `usuario` | inicia o shell de novo |
-| `svc` | chamada de sistema de teste |
-| `falha` | lê um endereço sem mapeamento(testa a tela de erro grave) |
+| Programa | O que faz |
+|----------|-----------|
+| `nc` | Neon Comando |
+| `ola` | mostra o número do processo 5 vezes, com meio segundo de intervalo |
+| `argumentos` | mostra os argumentos recebidos |
+| `retangulo` | pinta um retângulo vermelho no meio da tela e espera 3 segundos |
 
 ## Chamadas de sistema
 
-| Número | Nome | Observação |
-|--------|------|------------|
-| 63 | ler | só o descritor 0, 1 byte por vez |
-| 64 | escrever | UART e tela |
-| 93, 94 | sair | |
-| 101 | dormir | |
-| 113 | relógio | |
-| 124 | ceder | |
-| 172, 178 | PID, TID | |
-| 215 | desmapear | não devolve a memória |
-| 220 | clone | só como cópia do processo(`fork`) |
-| 221 | executar | nome do programa e vetor de argumentos(argv), sem envp |
-| 222 | mapear | área de 512 KB por processo |
-| 260 | esperar | |
-| 278 | aleatório | |
+| Nome | ARM64 | ARM32 | Observação |
+|------|-------|-------|------------|
+| ler | 63 | 3 | console: 1 byte por vez. Teclado: eventos de 8 bytes. Bloqueia até ter o que ler |
+| escrever | 64 | 4 | console: UART e tela |
+| abrir | 56 | 322 | só os dispositivos de `/disp`, até 16 descritores por processo |
+| fechar | 57 | 6 | |
+| controlar(`ioctl`) | 29 | 54 | usado pelo vídeo |
+| mapear | 222 | 192 | memória anônima(área de 512 KB por processo) ou o quadro de vídeo |
+| desmapear | 215 | 91 | não devolve a memória |
+| sair | 93, 94 | 1, 248 | |
+| dormir | 101 | 162 | |
+| relógio | 113 | 263 | |
+| ceder | 124 | 158 | |
+| PID, TID | 172, 178 | 20, 224 | |
+| clone | 220 | 120 | só como cópia do processo(`fork`). O filho herda os descritores |
+| executar | 221 | 11 | nome do programa e vetor de argumentos(argv), sem envp |
+| esperar | 260 | 114 | |
+| aleatório | 278 | 384 | |
+
+Os erros voltam como código negativo.
+
+## Dispositivos
+
+| Nome | Uso |
+|------|-----|
+| `/disp/console` | UART e tela. Já vem aberto nos descritores 0, 1 e 2 |
+| `/disp/teclado` | eventos crus: tipo(2 bytes), código(2 bytes) e valor(4 bytes: 0 soltou, 1 apertou, 2 repetindo) |
+| `/disp/video` | mapear o quadro(32 bits) e controlar |
+
+| Comando de vídeo | Argumento |
+|------------------|-----------|
+| `0x4E01` atualizar | 4 longos: x, y, largura, altura |
+| `0x4E02` obter o tamanho | recebe 3 longos: largura, altura, bytes por linha |
+
+O argumento de controlar precisa apontar para 32 bytes válidos.
 
 ## Argumentos
 
@@ -108,15 +151,15 @@ Aparece quando o NC termina ou não é encontrado.
 
 Os programas leem com `arg_contar()` e `arg_obter(i)`, de `biblis/args.fpb`. Por convenção, `argv[0]` é o nome do programa.
 
-## Disco
+## Disco do QEMU
 
 | Setor | Conteúdo |
 |-------|----------|
 | 0 | bootloader |
-| 64 | kernel(NE) |
-| 1024 | programas, em um `tar` no formato `ustar` |
+| 512 | kernel(NE) |
+| 1536 | programas, em um `tar` no formato `ustar` |
 
-Para criar um programa, faça `programas/nome.fpb` e coloque `nome` em `PROGRAMAS` no `Makefile`.
+Para criar um programa, faça `sistema/programas/nome.fpb` e coloque `nome` em `PROGRAMAS` no `Makefile`.
 
 ## Formato NE
 
@@ -134,16 +177,22 @@ O kernel é carregado em `0x40200000`.
 
 ## Mapa de memória
 
+Valores da máquina `virt`. Os endereços dos dispositivos vêm da árvore de dispositivos.
+
 | Endereço | Uso |
 |----------|-----|
 | `0x08000000` | GIC(distribuidor) |
 | `0x08010000` | GIC(interface da CPU) |
 | `0x09000000` | UART |
 | `0x0a000000` | dispositivos VirtIO(32 slots de 512 bytes) |
+| `0x40100000` | bootloader |
 | `0x40200000` | kernel |
 | `0x44000000` | quadro de vídeo(4 MB) |
-| `0x44400000` | DMA(2 MB) |
+| `0x44400000` | DMA(2 MB, sem cache) |
+| `0x45000000` | heap(16 MB) |
+| `0x46000000` | bloco do programa de usuário(2 MB) |
 | `0x46200000` a `0x48000000` | alocador de páginas |
+| `0x7c000000` | onde o programa vê um quadro maior que 4 MB(sem RAM) |
 
 Cada processo vê a própria memória em `0x46000000`(2 MB): programa no começo, área de `mapear` em 1 MB, pilha no topo e, na última página, os argumentos.
 
@@ -152,61 +201,42 @@ MMU: bloco de 1 GB em `0x00000000` para dispositivos e blocos de 2 MB em `0x4000
 ## Estrutura
 
 ```
-boot.fpb bootloader
-carga.fpb carga do kernel(NE) pelo bootloader, sobre qualquer Disco
 plataforma.fpb endereços da placa e escolha de placa e CPU
+cartao.fpb acesso ao microSD pelo Termux
+gravar.fpb e ler.fpb gravam a primeira etapa e leem o resultado
+boot/
+    carregador/ comum a todas as famílias: carga do kernel(NE) e registradores
+    familias/
+        virt/ QEMU
+        allwinner/
+            entrada.fpb primeira etapa
+            chips/a33.fpb relógios
+            ram.fpb RAM DDR3
+            sd.fpb grava o resultado no microSD
+            axp223.fpb chip de energia
+            tela.fpb LCD e temporizador da primeira etapa
+            luz.fpb teste antigo da luz de fundo
 nucleo/
-    kernel.fpb kernel
-    cpu/
-        cpu.fpb contrato da CPU(funções cpu_*)
-        supervisor.fpb contrato da MMU e das exceções, só do kernel
-        partida.fpb inicio, pilha inicial e salto para o kernel
-        arm64/
-            cpu_arm64.fpb registradores, interrupções, quadro de exceção
-            partida_arm64.fpb inicio e troca de EL2 para EL1
-            mmu_arm64.fpb MMU e espaços de endereços
-            excecoes_arm64.fpb vetores e tela de erro grave
-            gic_v2.fpb GICv2 e IRQ
-            temporizador_arm64.fpb temporizador virtual
-    memoria/
-        paginas.fpb alocador de páginas
-        memoria.fpb malocar e mliberar
-    processos/
-        processos.fpb processos e carga de programas
-    chamadas/
-        chamadas.fpb chamadas de sistema
-    console/
-        interpretador.fpb console do núcleo
-programas/
-    nc.fpb comandos
-    ola.fpb programa de teste
-    argumentos.fpb mostra os argumentos recebidos
-drivers/
-    terminal.fpb interface Uart e texto
-    disco.fpb interface Disco
-    video.fpb interface Video
-    teclado.fpb interface Teclado e tradução ABNT2
-    uart/
-        pl011.fpb UART PL011
-    virtio/
-        virtio.fpb transporte virtio-mmio comum
-        disco_virtio.fpb virtio-blk
-        video_virtio.fpb virtio-gpu
-        teclado_virtio.fpb virtio-input
-biblis/
-    texto.fpb escritor de texto em tela
-    entrada.fpb entrada unificada(UART e teclado)
-    fonte.fpb fonte padrão
-    graficos.fpb pixels e retângulos
-    sistema.fpb chamadas de sistema e texto para programas de usuário
-    args.fpb argumentos do programa
+    kernel.fpb
+    chamadas/ chamadas de sistema
+    cpu/ contrato da CPU, com arm32/ e arm64/
+    drivers/ disco, vídeo, teclado, UART, árvore de dispositivos e virtio/
+    entrada/ entrada do núcleo
+    memoria/ páginas, `malocar` e RAM
+    processos/ processos, escalonador e carga de programas
+sistema/
+    biblis/ args, linha e sistema
+    programas/ nc, ola, argumentos e retangulo
+    teclado/ ABNT2
+    tela/ cores, fonte, gráficos, texto e UTF-8
 ```
 
 Para outra CPU: crie `nucleo/cpu/<arq>/` com as mesmas funções `cpu_*` e `mmu_*`, defina a macro da CPU em `plataforma.fpb` e acrescente um `#senaose` nos três arquivos de `nucleo/cpu/`.
 
 ## Limitações
 
-* Só ARM64 e só a máquina `virt`, com 128 MB.
+* O sistema completo só roda na máquina `virt`, com 128 MB.
+* No A33 não há UART, e o kernel ainda não é carregado.
 * Um núcleo de processador.
 * No máximo 8 processos.
 * Registradores de ponto flutuante não são salvos na troca de processo.

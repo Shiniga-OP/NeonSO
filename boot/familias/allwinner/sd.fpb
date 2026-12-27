@@ -1,0 +1,148 @@
+// boot/familias/allwinner/sd.fpb
+// grava o resultado no setor 62 do microSD(MMC0, 1 bit, 400 kHz, sem DMA)
+#incluir "../../carregador/operacoes.fpb"
+
+#macro SD 0x01C0F000L #macrofim
+
+longo sd_ler(longo endereco) {
+    int* reg = (int*)endereco;
+    retorne (longo)reg[0] & 0xFFFFFFFFL;
+}
+
+// espera os bits ficarem zerados. 0 = ok
+int sd_livre(longo endereco, longo bits) {
+    por(int i = 0; i < 2000000; i++) {
+        se((sd_ler(endereco) & bits) == 0) {
+            retorne 0;
+        }
+    }
+    retorne 1;
+}
+
+// espera o aviso em RINT. 0 = ok
+int sd_aviso(longo bit) {
+    por(int i = 0; i < 2000000; i++) {
+        longo v = sd_ler(SD + 0x38);
+        se((v & 0xBFC2L) != 0) {
+            retorne 1;
+        }
+        se((v & bit) != 0) {
+            retorne 0;
+        }
+    }
+    retorne 1;
+}
+
+int sd_comando(longo numero, longo opcoes, longo arg) {
+    reg_escrever(SD + 0x38, 0xFFFFFFFFL);
+    reg_escrever(SD + 0x1C, arg);
+    reg_escrever(SD + 0x18, 0x80000000L | opcoes | numero);
+    retorne sd_aviso(0x4L);
+}
+
+int sd_iniciar_controlador() {
+    // PF0 a PF5 no cartão, com pull-up
+    reg_trocar(0x01C20068L, 0L, 0x20L);
+    reg_trocar(0x01C208B4L, 0x00FFFFFFL, 0x00222222L);
+    reg_trocar(0x01C208C8L, 0xFFFL, 0xAAAL);
+    reg_trocar(0x01C208D0L, 0xFFFL, 0x555L);
+
+    // barramento, reset e relógio de 400 kHz a partir de 24 MHz
+    reg_trocar(0x01C20060L, 0L, 0x100L);
+    reg_trocar(0x01C202C0L, 0L, 0x100L);
+    reg_escrever(0x01C20088L, 0x8002000EL);
+    pausar(10000);
+
+    reg_escrever(SD, 0x7L);
+    se(sd_livre(SD, 0x7L) != 0) {
+        retorne 1;
+    }
+    reg_escrever(SD, 0x80000000L);
+    reg_escrever(SD + 0x08, 0xFFFFFFFFL);
+    reg_escrever(SD + 0x0C, 0L);
+    reg_escrever(SD + 0x30, 0L);
+    reg_escrever(SD + 0x04, 0x10000L);
+    reg_escrever(SD + 0x18, 0x80202000L);
+    se(sd_livre(SD + 0x18, 0x80000000L) != 0) {
+        retorne 1;
+    }
+    reg_escrever(SD + 0x38, 0xFFFFFFFFL);
+    retorne 0;
+}
+
+// 0 = ok
+int sd_gravar_setor(longo setor, int* dados) {
+    se(sd_iniciar_controlador() != 0) {
+        retorne 1;
+    }
+    sd_comando(0L, 0x8000L, 0L);
+    // cartões antigos não respondem ao CMD8
+    int novo_cartao = (sd_comando(8L, 0x140L, 0x1AAL) == 0) ? 1 : 0;
+
+    longo ocr = 0;
+    por(int i = 0; i < 500 && (ocr & 0x80000000L) == 0; i++) {
+        se(sd_comando(55L, 0x140L, 0L) != 0) {
+            retorne 1;
+        }
+        se(sd_comando(41L, 0x40L, (novo_cartao == 1) ? 0x40FF8000L : 0x00FF8000L) != 0) {
+            retorne 1;
+        }
+        ocr = sd_ler(SD + 0x20);
+        pausar(100000);
+    }
+    se((ocr & 0x80000000L) == 0) {
+        retorne 1;
+    }
+    se(sd_comando(2L, 0x1C0L, 0L) != 0) {
+        retorne 1;
+    }
+    se(sd_comando(3L, 0x140L, 0L) != 0) {
+        retorne 1;
+    }
+    longo rca = sd_ler(SD + 0x20) & 0xFFFF0000L;
+    se(sd_comando(7L, 0x140L, rca) != 0) {
+        retorne 1;
+    }
+    se(sd_livre(SD + 0x3C, 0x200L) != 0) {
+        retorne 1;
+    }
+    se(sd_comando(16L, 0x140L, 512L) != 0) {
+        retorne 1;
+    }
+
+    reg_escrever(SD + 0x10, 512L);
+    reg_escrever(SD + 0x14, 512L);
+    // cartão sem alta capacidade usa endereço em bytes
+    longo arg = ((ocr & 0x40000000L) != 0) ? setor : setor * 512;
+    se(sd_comando(24L, 0x2740L, arg) != 0) {
+        retorne 1;
+    }
+    por(int i = 0; i < 128; i++) {
+        se(sd_livre(SD + 0x3C, 0x8L) != 0) {
+            retorne 1;
+        }
+        reg_escrever(SD + 0x200, (longo)dados[i]);
+    }
+    se(sd_aviso(0x8L) != 0) {
+        retorne 1;
+    }
+    retorne sd_livre(SD + 0x3C, 0x200L);
+}
+
+// marca, etapa, chip, RAM em MB, exceção e, se houver, os 4 valores da energia
+nulo sd_anotar(int* resultado, int* energia = nulo) {
+    int[128] bloco;
+    por(int i = 0; i < 128; i++) {
+        bloco[i] = 0;
+    }
+    bloco[0] = 0x53504C31;
+    por(int i = 0; i < 4; i++) {
+        bloco[i + 1] = resultado[i];
+    }
+    se(energia != nulo) {
+        por(int i = 0; i < 4; i++) {
+            bloco[i + 5] = energia[i];
+        }
+    }
+    sd_gravar_setor(62L, bloco);
+}

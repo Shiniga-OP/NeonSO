@@ -1,0 +1,65 @@
+// ler.fpb
+// lê o resultado do SPL no setor 62 do cartão e apaga. A saída vai para ~/neon/ler.log
+#incluir "cartao.fpb"
+
+estatico byte[512] dados;
+
+// palavra de 32 bits do setor lido
+longo palavra(int n) {
+    longo v = 0;
+    por(int i = 3; i >= 0; i--) {
+        v = (v << 8) | (dados[n * 4 + i] & 255);
+    }
+    retorne v;
+}
+
+car* executar(car* fd) {
+    car* erro = abrir_cartao(fd);
+    se(erro != nulo) {
+        retorne erro;
+    }
+    se(setores(0x28, 62L, 1, dados) != 0) {
+        retorne "leitura";
+    }
+    se(palavra(0) != 0x53504C31L) {
+        retorne "sem resultado no setor 62";
+    }
+    dizer("etapa ");
+    dizer_decimal(palavra(1));
+    dizer(", chip (hex) ");
+    dizer_hex(palavra(2));
+    dizer(", RAM MB ");
+    dizer_decimal(palavra(3));
+    dizer(", excecao (hex) ");
+    dizer_hex(palavra(4));
+    dizer("\nenergia: erro ");
+    dizer_decimal(palavra(5));
+    dizer(", AXP (hex) ");
+    dizer_hex(palavra(6));
+    dizer(", saidas antes ");
+    dizer_hex(palavra(7));
+    dizer(", depois ");
+    dizer_hex(palavra(8));
+    dizer("\n");
+    por(int i = 0; i < 512; i++) {
+        dados[i] = 0;
+    }
+    se(setores(0x2A, 62L, 1, dados) != 0) {
+        retorne "apagar";
+    }
+    retorne nulo;
+}
+
+nulo inicio(int argc, car** argv) {
+    registro = fopen("/data/data/com.termux/files/home/neon/ler.log", "w");
+    se(registro == 0) {
+        retorne;
+    }
+    car* erro = (argc < 2) ? "use pelo termux-usb" : executar(argv[1]);
+    se(erro != nulo) {
+        dizer("ERRO: ");
+        dizer(erro);
+        dizer("\n");
+    }
+    fclose(registro);
+}

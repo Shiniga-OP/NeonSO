@@ -1,0 +1,62 @@
+// boot/familias/allwinner/entrada.fpb
+// primeira etapa: roda da SRAM, liga relógios, RAM e tela e volta. O resultado fica em 0x40 e no setor 62 do cartão:
+// etapa(1 entrou, 2 relógios, 3 RAM, 4 tela), número do chip, RAM em MB e exceção(0xFFFFFFFF = houve)
+#incluir "chips/a33.fpb"
+#incluir "ram.fpb"
+#incluir "sd.fpb"
+#incluir "axp223.fpb"
+#incluir "tela.fpb"
+
+longo chip_numero() {
+    int* versao = (int*)0x01C00024L;
+    int antes = versao[0];
+    versao[0] = antes | 0x8000;
+    longo numero = (versao[0] >> 16) & 0xFFFF;
+    versao[0] = antes;
+    retorne numero;
+}
+
+nulo inicio() {
+    tempo_ligar();
+    int* resultado = (int*)0x40L;
+    resultado[0] = 1;
+    resultado[1] = 0;
+    resultado[2] = 0;
+    resultado[3] = 0;
+    longo chip = chip_numero();
+    resultado[1] = (int)chip;
+    sd_anotar(resultado);
+    int ms_cartao = tempo_ms();
+    se(chip == 0x1667L) {
+        a33_relogios();
+        resultado[0] = 2;
+        int antes = tempo_ms();
+        sd_anotar(resultado);
+        ms_cartao = ms_cartao + tempo_ms() - antes;
+        antes = tempo_ms();
+        longo tam = ram_iniciar(456L, 15291L);
+        int ms_ram = tempo_ms() - antes;
+        resultado[2] = (int)(tam >> 20);
+        resultado[0] = 3;
+        antes = tempo_ms();
+        sd_anotar(resultado);
+        ms_cartao = ms_cartao + tempo_ms() - antes;
+        se(tam != 0) {
+            int[4] energia;
+            antes = tempo_ms();
+            energia_ligar(energia);
+            int ms_energia = tempo_ms() - antes;
+            antes = tempo_ms();
+            sd_anotar(resultado, energia);
+            ms_cartao = ms_cartao + tempo_ms() - antes;
+            antes = tempo_ms();
+            // desenha antes de ligar, para a tela já acender com a imagem
+            tela_desenhar((int)chip, resultado[2]);
+            tela_ligar();
+            tela_tempos(ms_cartao, ms_ram, ms_energia, tempo_ms() - antes);
+            resultado[0] = 4;
+            sd_anotar(resultado, energia);
+        }
+    }
+    // termina como qualquer inicio: a chamada de sistema cai no trecho do egon.py, que volta
+}

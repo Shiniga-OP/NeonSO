@@ -20,20 +20,27 @@ BASE_PROGRAMA=$(call somar,0x6000020)
 # programas que vão para o disco, um arquivo programas/nome.fpb cada
 PROGRAMAS=nc ola argumentos retangulo
 
-BOOTLOADER_FONTES= \
-	boot/boot.fpb
+# NE versão 2, só em ARM64. Bibliotecas em sistema/biblis/nome.fpb, programas em sistema/programas/nome.fpb
+# exemplo: BIBLIS_NE=estrela, PROGRAMAS_NE=prog e LIGAR_prog=estrela
+BIBLIS_NE=
+PROGRAMAS_NE=
+FPB_AS=fpb-as
+FPB_LD=fpb-ld
+NE=$(BIBLIS_NE:%=%.ne) $(PROGRAMAS_NE:%=%.ne)
 
-KERNEL_FONTES= \
-	nucleo/kernel.fpb
+include $(wildcard boot/familias/*/familia.mk)
+
+# qualquer fonte mudado recompila, por causa dos "#incluir"
+FONTES=$(shell find boot nucleo sistema -name '*.fpb') plataforma.fpb Makefile
 
 # o fpbc monta e linka sozinho: "inicio" vai no primeiro endereço(-base)
-bootloader.elf: $(BOOTLOADER_FONTES)
-	$(FPBC) boot/boot.fpb --alvo $(ALVO) -base $(BASE_BOOTLOADER) $(OTIMIZACAO) -s $@
+bootloader.elf: $(FONTES)
+	$(FPBC) boot/familias/virt/entrada.fpb --alvo $(ALVO_virt) -base $(BASE_virt) $(OTIMIZACAO) -s $@
 
 bootloader.bin: bootloader.elf
 	$(OBJCOPY) -O binary $(ZERAR_BSS) $< $@
 
-kernel.elf: $(KERNEL_FONTES)
+kernel.elf: $(FONTES)
 	$(FPBC) nucleo/kernel.fpb --alvo $(ALVO) -base $(BASE_KERNEL) $(OTIMIZACAO) -s $@
 	@echo "entrada do kernel(tem que ser $(BASE_KERNEL)):" `od -A n -t x4 -j 24 -N 4 $@`
 
@@ -55,7 +62,7 @@ kernel.bin: kernel.corpo
 	@echo "Cabeçalho (hex):"
 	@od -t x1 kernel.bin | head -3
 
-$(PROGRAMAS:%=%.elf): %.elf: sistema/programas/%.fpb
+$(PROGRAMAS:%=%.elf): %.elf: sistema/programas/%.fpb $(FONTES)
 	$(FPBC) $< --alvo $(ALVO) -base $(BASE_PROGRAMA) $(OTIMIZACAO) -s $@
 	@echo "entrada de $@(tem que ser $(BASE_PROGRAMA)):" `od -A n -t x4 -j 24 -N 4 $@`
 
@@ -72,12 +79,31 @@ $(PROGRAMAS:%=%.bin): %.bin: %.corpo
 	head -c 12 /dev/zero >> $@; \
 	cat $< >> $@
 
+# gera o .asm com o fpbc e monta: $(1) = fonte, $(2) = nome
+# o "-" é porque o fpbc ainda tenta ligar um .so e falha quando há "#ligar"
+define montar
+rm -f $(2).asm $(1:.fpb=.asm)
+-$(FPBC) $(1) --alvo $(ALVO) $(OTIMIZACAO) -asm -s $(2).tmp
+a=$(2).asm; test -f $$a || a=$(1:.fpb=.asm); $(FPB_AS) $$a -s $(2).o
+rm -f $(2).tmp
+endef
+
+$(BIBLIS_NE:%=%.ne): %.ne: sistema/biblis/%.fpb $(FONTES)
+	$(call montar,$<,$*)
+	$(FPB_LD) -ne -so $*.o -s $@
+
+# as bibliotecas de cada programa vão em LIGAR_nome
+$(PROGRAMAS_NE:%=%.ne): %.ne: sistema/programas/%.fpb $(BIBLIS_NE:%=%.ne) $(FONTES)
+	$(call montar,$<,$*)
+	$(FPB_LD) -ne -e inicio $*.o -L. $(LIGAR_$*:%=-l%) -s $@
+
 # tar no formato ustar, com cada programa pelo nome
-programas.tar: $(PROGRAMAS:%=%.bin)
+programas.tar: $(PROGRAMAS:%=%.bin) $(NE)
 	rm -rf raiz
 	mkdir raiz
 	for p in $(PROGRAMAS); do cp $$p.bin raiz/$$p; done
-	tar --format=ustar -cf $@ -C raiz $(PROGRAMAS)
+	for p in $(NE); do cp $$p raiz/$$p; done
+	tar --format=ustar -cf $@ -C raiz $(PROGRAMAS) $(NE)
 
 disco.img: bootloader.bin kernel.bin programas.tar
 	@echo "=== criando disco ==="
@@ -96,6 +122,7 @@ limpar:
 	rm -f bootloader.elf bootloader.bin \
 		kernel.elf kernel.corpo kernel.bin \
 		$(PROGRAMAS:%=%.elf) $(PROGRAMAS:%=%.corpo) $(PROGRAMAS:%=%.bin) \
+		$(NE) $(BIBLIS_NE:%=%.o) $(PROGRAMAS_NE:%=%.o) $(BIBLIS_NE:%=%.asm) $(PROGRAMAS_NE:%=%.asm) \
 		programas.tar disco.img alto.dtb
 	rm -rf raiz
 

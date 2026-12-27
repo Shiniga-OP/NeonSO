@@ -1,0 +1,182 @@
+// cartao.fpb
+// comum ao gravar e ao ler: leitor de microSD pela libusb, no Termux(celular 64 bits)
+#ligar "usb-1.0"
+#ligar "c"
+#incluir "nucleo/drivers/numeros.fpb"
+
+int atoi(car* tex);
+longo fopen(car* caminho, car* modo);
+longo fread(byte* destino, longo tam, longo conta, longo arquivo);
+int fputs(car* tex, longo arquivo);
+int fclose(longo arquivo);
+int sleep(int segundos);
+int usleep(int micros);
+
+int libusb_set_option(longo ctx, int opcao);
+int libusb_init(longo ctx);
+int libusb_wrap_sys_device(longo ctx, longo fd, longo* h);
+longo libusb_get_device(longo h);
+int libusb_get_active_config_descriptor(longo dispositivo, longo* cf);
+int libusb_set_auto_detach_kernel_driver(longo h, int ativar);
+int libusb_claim_interface(longo h, int num);
+int libusb_control_transfer(longo h, int tipo, int pedido, int valor, int indice, longo dados, int tam, int tempo);
+int libusb_clear_halt(longo h, int ponta);
+int libusb_bulk_transfer(longo h, int ponta, byte* dados, int tam, int* feito, int tempo);
+
+estatico longo leitor;
+estatico longo registro;
+estatico int ent;
+estatico int sai;
+estatico int lun;
+estatico byte[18] motivo;
+estatico byte[8] vazio;
+
+nulo dizer(car* tex) {
+    fputs(tex, registro);
+}
+
+nulo dizer_decimal(longo valor) {
+    car[24] tmp;
+    decimal_em(valor, tmp);
+    dizer(tmp);
+}
+
+nulo dizer_hex(longo valor) {
+    car[24] tmp;
+    hex_em(valor, tmp);
+    dizer(tmp);
+}
+
+// 0 = ok
+int cmd(byte* c, int nc, byte* destino, int n, int entrada) {
+    byte[31] p;
+    byte[13] s;
+    int[1] t;
+    por(int i = 0; i < 31; i++) {
+        p[i] = 0;
+    }
+    p[0] = 'U';
+    p[1] = 'S';
+    p[2] = 'B';
+    p[3] = 'C';
+    p[4] = 1;
+    p[8] = (byte)(n & 255);
+    p[9] = (byte)((n >> 8) & 255);
+    p[12] = (byte)((entrada == 1) ? 0x80 : 0);
+    p[13] = (byte)lun;
+    p[14] = (byte)nc;
+    por(int i = 0; i < nc; i++) {
+        p[15 + i] = c[i];
+    }
+    se(libusb_bulk_transfer(leitor, sai, p, 31, t, 5000) != 0) {
+        retorne 1;
+    }
+    se(n != 0) {
+        int ponta = (entrada == 1) ? ent : sai;
+        se(libusb_bulk_transfer(leitor, ponta, destino, n, t, 10000) != 0) {
+            libusb_clear_halt(leitor, ponta);
+        }
+    }
+    se(libusb_bulk_transfer(leitor, ent, s, 13, t, 10000) != 0 || t[0] != 13) {
+        retorne 1;
+    }
+    retorne s[12] & 255;
+}
+
+nulo pedir_motivo() {
+    byte[6] c;
+    por(int i = 0; i < 6; i++) {
+        c[i] = 0;
+    }
+    c[0] = 3;
+    c[4] = 18;
+    cmd(c, 6, motivo, 18, 1);
+}
+
+// op 0x28 lê, 0x2A grava. 0 = ok
+int setores(int op, longo setor, int conta, byte* buf) {
+    byte[10] c;
+    por(int i = 0; i < 10; i++) {
+        c[i] = 0;
+    }
+    c[0] = (byte)op;
+    c[2] = (byte)((setor >> 24) & 255);
+    c[3] = (byte)((setor >> 16) & 255);
+    c[4] = (byte)((setor >> 8) & 255);
+    c[5] = (byte)(setor & 255);
+    c[7] = (byte)((conta >> 8) & 255);
+    c[8] = (byte)(conta & 255);
+    por(int i = 0; i < 5; i++) {
+        se(cmd(c, 10, buf, conta * 512, (op == 0x28) ? 1 : 0) == 0) {
+            retorne 0;
+        }
+        pedir_motivo();
+        sleep(1);
+    }
+    retorne 1;
+}
+
+// acha o leitor e as duas pontas. Os números são as posições dos campos nas estruturas da libusb
+int achar_interface() {
+    longo[1] saida;
+    se(libusb_get_active_config_descriptor(libusb_get_device(leitor), saida) != 0) {
+        retorne -1;
+    }
+    byte* cf = (byte*)saida[0];
+    longo* cf64 = (longo*)saida[0];
+    int total = cf[4] & 255;
+    longo* interfaces = (longo*)cf64[2];
+    por(int i = 0; i < total; i++) {
+        longo endereco = interfaces[i * 2];
+        byte* a = (byte*)endereco;
+        se((a[5] & 255) == 8 && (a[7] & 255) == 0x50) {
+            longo* a64 = (longo*)endereco;
+            byte* pontas = (byte*)a64[2];
+            por(int j = 0; j < (a[4] & 255); j++) {
+                int e = pontas[j * 32 + 2] & 255;
+                se((e & 0x80) != 0) {
+                    ent = e;
+                } senao {
+                    sai = e;
+                }
+            }
+            retorne a[2] & 255;
+        }
+    }
+    retorne -1;
+}
+
+// abre o leitor pelo descritor do termux-usb e espera o cartão. Devolve o texto do erro, ou nulo
+car* abrir_cartao(car* fd) {
+    longo[1] saida;
+    libusb_set_option(0, 2);
+    se(libusb_init(0) != 0 || libusb_wrap_sys_device(0, atoi(fd), saida) != 0) {
+        retorne "USB";
+    }
+    leitor = saida[0];
+    int num = achar_interface();
+    se(num < 0) {
+        retorne "nao e um leitor de cartao";
+    }
+    libusb_set_auto_detach_kernel_driver(leitor, 1);
+    se(libusb_claim_interface(leitor, num) != 0) {
+        retorne "leitor ocupado";
+    }
+    libusb_control_transfer(leitor, 0x21, 0xFF, 0, num, 0, 0, 5000);
+    libusb_clear_halt(leitor, ent);
+    libusb_clear_halt(leitor, sai);
+
+    byte[6] pronto;
+    por(int i = 0; i < 6; i++) {
+        pronto[i] = 0;
+    }
+    por(int i = 0; i < 12; i++) {
+        lun = i % 4;
+        se(cmd(pronto, 6, vazio, 0, 0) == 0) {
+            retorne nulo;
+        }
+        pedir_motivo();
+        usleep(500000);
+    }
+    retorne "sem cartao";
+}

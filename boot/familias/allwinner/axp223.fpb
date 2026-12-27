@@ -1,0 +1,97 @@
+// boot/familias/allwinner/axp223.fpb
+// chip de energia AXP223 pelo barramento RSB do A33, adaptado do U-Boot(rsb.c e axp221.c, GPL-2.0+)
+#incluir "../../carregador/operacoes.fpb"
+
+#macro RSB 0x01F03400L #macrofim
+
+// espera o fim da transferência. 0 = ok
+int rsb_aguardar() {
+    int* estado = (int*)(RSB + 0x0C);
+    por(int i = 0; i < 2000000; i++) {
+        int v = estado[0];
+        se((v & 7) != 0) {
+            estado[0] = v;
+            retorne ((v & 6) == 0) ? 0 : 1;
+        }
+    }
+    retorne 1;
+}
+
+int rsb_transferir() {
+    reg_trocar(RSB, 0L, 0x80L);
+    retorne rsb_aguardar();
+}
+
+int rsb_iniciar() {
+    // relógio e reset do PIO e do RSB no APB0
+    reg_trocar(0x01F01428L, 0L, 0x9L);
+    reg_trocar(0x01F014B0L, 0L, 0x9L);
+    // PL0 e PL1 no RSB, com pull-up
+    reg_trocar(0x01F02C00L, 0xFFL, 0x22L);
+    reg_trocar(0x01F02C14L, 0xFL, 0xAL);
+    reg_trocar(0x01F02C1CL, 0xFL, 0x5L);
+
+    reg_escrever(RSB, 0x1L);
+    pausar(10000);
+    // 3 MHz
+    reg_escrever(RSB + 0x04, 0x103L);
+
+    // tira o AXP223 do modo I2C. Se ele já saiu, o erro aqui não importa
+    reg_escrever(RSB + 0x28, 0x807C3E00L);
+    int* modo = (int*)(RSB + 0x28);
+    por(int i = 0; i < 2000000 && (modo[0] & (int)0x80000000L) != 0; i++) {
+    }
+    rsb_aguardar();
+
+    // endereço 0x3A3 passa a ser chamado de 0x2D
+    reg_escrever(RSB + 0x30, 0x002D03A3L);
+    reg_escrever(RSB + 0x2C, 0xE8L);
+    retorne rsb_transferir();
+}
+
+// valor do registrador, ou -1
+int axp_ler(int registro) {
+    reg_escrever(RSB + 0x30, 0x002D0000L);
+    reg_escrever(RSB + 0x10, (longo)registro);
+    reg_escrever(RSB + 0x2C, 0x8BL);
+    se(rsb_transferir() != 0) {
+        retorne -1;
+    }
+    int* dado = (int*)(RSB + 0x1C);
+    retorne dado[0] & 255;
+}
+
+// 0 = ok
+int axp_escrever(int registro, int valor) {
+    reg_escrever(RSB + 0x30, 0x002D0000L);
+    reg_escrever(RSB + 0x10, (longo)registro);
+    reg_escrever(RSB + 0x1C, (longo)valor);
+    reg_escrever(RSB + 0x2C, 0x4EL);
+    retorne rsb_transferir();
+}
+
+// liga DC1SW e DLDO1(3,3 V)
+// energia: erro(0 = ok), número do AXP, saídas antes e depois(registrador 0x12)
+nulo energia_ligar(int* energia) {
+    energia[0] = 0;
+    energia[1] = -1;
+    energia[2] = -1;
+    energia[3] = -1;
+    se(rsb_iniciar() != 0) {
+        energia[0] = 1;
+        retorne;
+    }
+    energia[1] = axp_ler(0x03);
+    int saidas = axp_ler(0x12);
+    energia[2] = saidas;
+    se(saidas < 0) {
+        energia[0] = 2;
+        retorne;
+    }
+    se(axp_escrever(0x15, 26) != 0 || axp_escrever(0x12, saidas | 0x88) != 0) {
+        energia[0] = 3;
+        retorne;
+    }
+    pausar(1000000);
+    energia[3] = axp_ler(0x12);
+}

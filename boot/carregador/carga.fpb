@@ -1,8 +1,8 @@
 // boot/carga.fpb
 // carga do kernel(formato NE) pelo bootloader, sobre qualquer Disco
-#incluir "../plataforma.fpb"
-#incluir "../nucleo/drivers/terminal.fpb"
-#incluir "../nucleo/drivers/disco.fpb"
+#incluir "../../plataforma.fpb"
+#incluir "../../nucleo/drivers/terminal.fpb"
+#incluir "../../nucleo/drivers/disco.fpb"
 
 @alinhado(512)
 estatico byte[512] ne_buf;

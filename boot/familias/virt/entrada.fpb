@@ -1,0 +1,12 @@
+// boot/familias/virt/entrada.fpb
+#incluir "../../carregador/carregar.fpb"
+
+nulo principal() {
+    dtb_posicionar();
+    // o endereço da UART vem da árvore: ela tem que estar no lugar antes
+    uart_config();
+    // o bootloader só precisa do disco
+    uart_pl011_registrar();
+    disco_virtio_registrar();
+    carregar();
+}

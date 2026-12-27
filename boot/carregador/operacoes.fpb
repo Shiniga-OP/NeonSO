@@ -1,0 +1,25 @@
+// boot/carregador/operacoes.fpb
+// acesso a registradores antes da RAM, comum a todas as famílias
+
+nulo reg_escrever(longo endereco, longo valor) {
+    int* reg = (int*)endereco;
+    reg[0] = (int)valor;
+}
+
+// apaga os bits de "limpar" e liga os de "def"
+nulo reg_trocar(longo endereco, longo limpar, longo def) {
+    int* reg = (int*)endereco;
+    reg[0] = (reg[0] & (int)(limpar ^ 0xFFFFFFFFL)) | (int)def;
+}
+
+nulo reg_esperar(longo endereco, longo bits) {
+    int* reg = (int*)endereco;
+    enquanto((reg[0] & (int)bits) == 0) {
+    }
+}
+
+nulo pausar(int voltas) {
+    por(int i = 0; i < voltas; i++) {
+        #instrucao<NADA>;
+    }
+}

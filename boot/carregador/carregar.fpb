@@ -1,10 +1,11 @@
-// boot/boot.fpb
-#incluir "../nucleo/drivers/terminal.fpb"
+// boot/carregador/carregar.fpb
+// comum a todas as famílias. Cada entrada.fpb liga o hardware, registra os controladores e chama carregar()
+#incluir "../../nucleo/drivers/terminal.fpb"
 #incluir "carga.fpb"
-#incluir "../nucleo/drivers/placa.fpb"
+#incluir "../../nucleo/drivers/placa.fpb"
 
 #macro PILHA_TAM 16384 #macrofim
-#incluir "../nucleo/cpu/partida.fpb"
+#incluir "../../nucleo/cpu/partida.fpb"
 
 // o kernel procura a árvore no começo da RAM: se ela veio em outro lugar, copia pra lá
 nulo dtb_posicionar() {
@@ -32,13 +33,7 @@ nulo saltar_kernel() {
     cpu_saltar_kernel(ne_entrada, (longo)pilha + PILHA_TAM);
 }
 
-nulo principal() {
-    dtb_posicionar();
-    // o endereço da UART vem da árvore: ela tem que estar no lugar antes
-    uart_config();
-    // o bootloader só precisa do disco
-    uart_pl011_registrar();
-    disco_virtio_registrar();
+nulo carregar() {
     placa_listar();
     controladores_ligar();
     escrever_tex("[bootloader]: Carregando kernel...\n");

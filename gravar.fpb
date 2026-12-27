@@ -1,0 +1,88 @@
+// gravar.fpb
+// grava ~/neon/allwinner.bin no setor 16 do cartão e zera o setor 62. A saída vai para ~/neon/gravar.log
+#incluir "cartao.fpb"
+
+// 46 setores: o SPL não pode chegar no setor 62
+estatico byte[23552] spl;
+estatico byte[23552] lido;
+estatico byte[512] mbr;
+estatico byte[512] zeros;
+
+car* executar(car* fd) {
+    longo f = fopen("/data/data/com.termux/files/home/neon/allwinner.bin", "rb");
+    se(f == 0) {
+        retorne "sem allwinner.bin";
+    }
+    longo n = fread(spl, 1L, 23552L, f);
+    byte[1] sobra;
+    longo resto = fread(sobra, 1L, 1L, f);
+    fclose(f);
+    car* marca = "eGON.BT0";
+    int valido = (n >= 512 && n % 512 == 0 && resto == 0) ? 1 : 0;
+    por(int i = 0; i < 8; i++) {
+        se(spl[4 + i] != marca[i]) {
+            valido = 0;
+        }
+    }
+    se(valido == 0) {
+        retorne "SPL invalido ou grande demais";
+    }
+
+    car* erro = abrir_cartao(fd);
+    se(erro != nulo) {
+        retorne erro;
+    }
+    se(setores(0x28, 0L, 1, mbr) != 0) {
+        retorne "leitura";
+    }
+    se((mbr[0] & 255) == 0xEB || (mbr[0] & 255) == 0xE9) {
+        retorne "cartao sem tabela de particoes";
+    }
+    se((mbr[510] & 255) == 0x55 && (mbr[511] & 255) == 0xAA) {
+        por(int p = 446; p < 510; p = p + 16) {
+            longo comeco = 0;
+            por(int i = 3; i >= 0; i--) {
+                comeco = (comeco << 8) | (mbr[p + 8 + i] & 255);
+            }
+            se((mbr[p + 4] & 255) == 0xEE) {
+                retorne "cartao GPT";
+            }
+            se(mbr[p + 4] != 0 && comeco < 63) {
+                retorne "particao no lugar do SPL";
+            }
+        }
+    }
+
+    int q = (int)(n / 512);
+    se(setores(0x2A, 16L, q, spl) != 0) {
+        retorne "gravacao";
+    }
+    se(setores(0x2A, 62L, 1, zeros) != 0) {
+        retorne "zerar o setor 62";
+    }
+    se(setores(0x28, 16L, q, lido) != 0) {
+        retorne "conferencia";
+    }
+    por(longo i = 0; i < n; i++) {
+        se(spl[i] != lido[i]) {
+            retorne "conferencia";
+        }
+    }
+    retorne nulo;
+}
+
+nulo inicio(int argc, car** argv) {
+    registro = fopen("/data/data/com.termux/files/home/neon/gravar.log", "w");
+    se(registro == 0) {
+        retorne;
+    }
+    car* erro = (argc < 2) ? "use pelo termux-usb" : executar(argv[1]);
+    se(erro != nulo) {
+        dizer("ERRO: ");
+        dizer(erro);
+        dizer("\n");
+    } senao {
+        dizer("SPL gravado e conferido\n");
+    }
+    fclose(registro);
+}

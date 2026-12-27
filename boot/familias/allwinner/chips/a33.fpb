@@ -1,0 +1,24 @@
+// boot/familias/allwinner/chips/a33.fpb
+// só os registradores do Allwinner A33, valores tirados do U-Boot(GPL-2.0+)
+#incluir "../../../carregador/operacoes.fpb"
+
+nulo a33_relogios() {
+    // LDO dos PLLs, com a chave 0xA7
+    reg_trocar(0x01F01444L, 0xFF000000L, 0xA7000000L);
+    reg_trocar(0x01F01444L, 0x00FFFFFFL, 0x00070007L);
+    reg_trocar(0x01F01444L, 0xFF000000L, 0L);
+
+    // CPU em 24 MHz enquanto o PLL1 vai para 408 MHz
+    reg_escrever(0x01C20050L, 0x00010102L);
+    reg_escrever(0x01C20000L, 0x80001000L);
+    pausar(200);
+    reg_escrever(0x01C20050L, 0x00020102L);
+
+    // PLL6 em 600 MHz
+    reg_escrever(0x01C20028L, 0x90041811L);
+    reg_esperar(0x01C20028L, 0x10000000L);
+
+    // AHB1, APB1 e MBUS
+    reg_escrever(0x01C20054L, 0x00003180L);
+    reg_escrever(0x01C2015CL, 0x81000003L);
+}

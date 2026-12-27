@@ -1,0 +1,31 @@
+// boot/familias/allwinner/luz.fpb
+// luz de fundo da tela, com os pinos dos tablets A33 "Q8": PH7 energia da tela, PH6 liga a luz, PH0 brilho
+#incluir "../../carregador/operacoes.fpb"
+
+#macro PH_CFG0 0x01C208FCL #macrofim
+#macro PH_DADOS 0x01C2090CL #macrofim
+// voltas do pausar, perto de 1 segundo
+#macro LUZ_ESPERA 60000000 #macrofim
+
+nulo luz_piscar_vezes(int vezes) {
+    por(int i = 0; i < vezes; i++) {
+        reg_trocar(PH_DADOS, 0L, 0x40L);
+        pausar(LUZ_ESPERA);
+        reg_trocar(PH_DADOS, 0x40L, 0L);
+        pausar(LUZ_ESPERA);
+    }
+}
+
+// 3 piscadas com PH0 em 0, depois 6 com PH0 em 1. No fim a luz fica ligada
+nulo luz_testar() {
+    // PH0, PH6 e PH7 como saída
+    reg_trocar(PH_CFG0, 0xFF00000FL, 0x11000001L);
+    reg_trocar(PH_DADOS, 0x41L, 0x80L);
+    pausar(LUZ_ESPERA);
+    luz_piscar_vezes(3);
+    pausar(LUZ_ESPERA);
+    pausar(LUZ_ESPERA);
+    reg_trocar(PH_DADOS, 0L, 0x1L);
+    luz_piscar_vezes(6);
+    reg_trocar(PH_DADOS, 0x1L, 0x40L);
+}
