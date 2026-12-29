@@ -14,6 +14,16 @@
     int ler_setores(longo setor, longo conta, longo destino) {
         retorne 1;
     }
+
+    // quantidade de setores do disco. 0 = não sabe
+    longo total_setores() {
+        retorne 0;
+    }
+
+    // grava "conta" setores de "origem" a partir de "setor". 0 = ok, 1 = erro do disco, 2 = tempo esgotado
+    int escrever_setores(longo setor, longo conta, longo origem) {
+        retorne 1;
+    }
 }
 
 // o tar dos módulos fica na primeira página depois do kernel.

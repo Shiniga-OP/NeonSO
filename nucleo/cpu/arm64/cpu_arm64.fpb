@@ -132,3 +132,15 @@ nulo cpu_def_estado(longo* q, longo v) {
 nulo cpu_repetir_chamada(longo* q) {
     q[32] = q[32] - 4;
 }
+
+// pede o SYSTEM_OFF do PSCI: 1 = hvc, 2 = smc. Só volta se falhar
+nulo cpu_desligar(int metodo) {
+    se(metodo == 1) {
+        #escrever_reg<"x0", 0x84000008L>;
+        #instrucao<HIP_CHAMADA>;
+    }
+    se(metodo == 2) {
+        #escrever_reg<"x0", 0x84000008L>;
+        #instrucao<SEG_CHAMADA>;
+    }
+}

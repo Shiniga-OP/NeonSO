@@ -7,6 +7,7 @@
 #incluir "chamadas_numeros.fpb"
 #incluir "chamadas.fpb"
 #incluir "disp.fpb"
+#incluir "chamadas_arquivos.fpb"
 
 // o processo espera o objeto ficar pronto. A chamada volta para o próprio svc quando ele estiver
 nulo bloquear(Processo* p, Disp* d, int escrita, longo* q) {
@@ -17,14 +18,14 @@ nulo bloquear(Processo* p, Disp* d, int escrita, longo* q) {
     processos_preemptar(q);
 }
 
-nulo fd_abrir(Processo* p, longo* q) {
-    car[64] nome;
+// copia o caminho (argumento x1) para "nome", de 64 bytes. 0 = inválido, com o erro já no retorno
+int copiar_caminho(longo* q, car* nome) {
     int n = 0;
     int fim = 0;
     enquanto(fim == 0) {
         se(n == 64 || ponteiro_valido(cpu_arg(q, 1) + n, 1) == 0) {
             cpu_def_ret(q, ERRO_ARG_INVALIDO);
-            retorne;
+            retorne 0;
         }
         car* origem = (car*)(cpu_arg(q, 1) + n);
         nome[n] = origem[0];
@@ -33,15 +34,55 @@ nulo fd_abrir(Processo* p, longo* q) {
         }
         n++;
     }
+    retorne 1;
+}
+
+nulo desc_abrir(Processo* p, longo* q) {
+    car[64] nome;
+    se(copiar_caminho(q, nome) == 0) {
+        retorne;
+    }
+    se(e_caminho_arq(nome) == 1) {
+        cpu_def_ret(q, aberto_abrir(p.pid, (car*)((longo)nome + 5), cpu_arg(q, 2)));
+        retorne;
+    }
     cpu_def_ret(q, disp_abrir(p.descritores, nome));
 }
 
-nulo fd_fechar(Processo* p, longo* q) {
+// unlinkat: caminho x1. Só arquivos de "/arq/"
+nulo desc_apagar(longo* q) {
+    car[64] nome;
+    se(copiar_caminho(q, nome) == 0) {
+        retorne;
+    }
+    se(e_caminho_arq(nome) == 0) {
+        cpu_def_ret(q, ERRO_NAO_EXISTE);
+        retorne;
+    }
+    cpu_def_ret(q, aberto_apagar((car*)((longo)nome + 5)));
+}
+
+nulo desc_fechar(Processo* p, longo* q) {
+    int i = aberto_obter(p.pid, cpu_arg(q, 0));
+    se(i >= 0) {
+        aberto_fechar(i);
+        cpu_def_ret(q, 0);
+        retorne;
+    }
     cpu_def_ret(q, disp_fechar(p.descritores, cpu_arg(q, 0)));
 }
 
 // ler(0) ou escrever(1): descritor x0, buffer x1, tamanho x2
-nulo fd_transferir(Processo* p, longo* q, int escrita) {
+nulo desc_transferir(Processo* p, longo* q, int escrita) {
+    int i = aberto_obter(p.pid, cpu_arg(q, 0));
+    se(i >= 0) {
+        se(ponteiro_valido(cpu_arg(q, 1), cpu_arg(q, 2)) == 0) {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+            retorne;
+        }
+        cpu_def_ret(q, aberto_transferir(i, (car*)cpu_arg(q, 1), cpu_arg(q, 2), escrita));
+        retorne;
+    }
     Disp* d = disp_obter(p.descritores, cpu_arg(q, 0));
     se(d == nulo) {
         cpu_def_ret(q, ERRO_DESCRITOR_INVALIDO);
@@ -65,7 +106,7 @@ nulo fd_transferir(Processo* p, longo* q, int escrita) {
 }
 
 // mmap de um descritor: tamanho x1, descritor x4
-nulo fd_mapear(Processo* p, longo* q) {
+nulo desc_mapear(Processo* p, longo* q) {
     Disp* d = disp_obter(p.descritores, cpu_arg(q, 4));
     se(d == nulo) {
         cpu_def_ret(q, ERRO_DESCRITOR_INVALIDO);
@@ -75,7 +116,7 @@ nulo fd_mapear(Processo* p, longo* q) {
 }
 
 // ioctl: descritor x0, comando x1, argumento x2. Os comandos usam uma estrutura de até 32 bytes
-nulo fd_controlar(Processo* p, longo* q) {
+nulo desc_controlar(Processo* p, longo* q) {
     Disp* d = disp_obter(p.descritores, cpu_arg(q, 0));
     se(d == nulo) {
         cpu_def_ret(q, ERRO_DESCRITOR_INVALIDO);

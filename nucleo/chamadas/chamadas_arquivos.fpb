@@ -1,0 +1,124 @@
+// nucleo/chamadas/chamadas_arquivos.fpb
+// descritores de arquivo("/arq/nome"), numerados a partir de 100
+#incluir "../../plataforma.fpb"
+#incluir "../processos/tabela.fpb"
+#incluir "../arquivos/arquivos.fpb"
+#incluir "chamadas_numeros.fpb"
+
+estatico final int ABERTOS_MAX = 16;
+estatico final int ABERTO_BASE = 100;
+
+// dono 0 = livre
+estatico longo[16] aberto_dono;
+estatico int[16] aberto_arq;
+estatico longo[16] aberto_pos;
+
+int processo_existe(longo pid) {
+    por(int i = 0; i < PROCESSOS_MAX; i++) {
+        se(processos[i] != 0) {
+            Processo* p = (Processo*)processos[i];
+            se(p.pid == pid) {
+                retorne 1;
+            }
+        }
+    }
+    retorne 0;
+}
+
+int e_caminho_arq(car* nome) {
+    se(nome[0] == '/' && nome[1] == 'a' && nome[2] == 'r' && nome[3] == 'q' && nome[4] == '/') {
+        retorne 1;
+    }
+    retorne 0;
+}
+
+// modos: 0x40 = criar, 0x200 = zerar o conteúdo
+longo aberto_abrir(longo pid, car* nome, longo modos) {
+    int livre = -1;
+    por(int i = 0; i < ABERTOS_MAX; i++) {
+        // recupera os descritores de processos que já terminaram
+        se(aberto_dono[i] != 0 && processo_existe(aberto_dono[i]) == 0) {
+            aberto_dono[i] = 0;
+        }
+        se(livre < 0 && aberto_dono[i] == 0) {
+            livre = i;
+        }
+    }
+    se(livre < 0) {
+        retorne ERRO_MUITOS_ABERTOS;
+    }
+    int criar = 0;
+    se((modos & 0x40) != 0) {
+        criar = 1;
+    }
+    longo arq = ARQ_MAX;
+    // "/arq/" sem nome é a listagem, só para leitura
+    se(nome[0] == 0) {
+        se(modos != 0) {
+            retorne ERRO_SEM_PERMISSAO;
+        }
+        se(arq_iniciar() != 0) {
+            retorne ERRO_IO;
+        }
+    } senao {
+        arq = arq_abrir(nome, criar);
+        se(arq < 0) {
+            retorne arq;
+        }
+        se((modos & 0x200) != 0 && arq_zerar((int)arq) != 0) {
+            retorne ERRO_IO;
+        }
+    }
+    aberto_dono[livre] = pid;
+    aberto_arq[livre] = (int)arq;
+    aberto_pos[livre] = 0;
+    retorne ABERTO_BASE + livre;
+}
+
+// posição na tabela, ou -1 se o descritor não é deste processo
+int aberto_obter(longo pid, longo desc) {
+    se(desc < ABERTO_BASE || desc >= ABERTO_BASE + ABERTOS_MAX) {
+        retorne -1;
+    }
+    int i = (int)(desc - ABERTO_BASE);
+    se(aberto_dono[i] != pid) {
+        retorne -1;
+    }
+    retorne i;
+}
+
+longo aberto_transferir(int i, car* dados, longo tam, int escrita) {
+    longo r = 0;
+    se(aberto_arq[i] == ARQ_MAX) {
+        se(escrita == 1) {
+            retorne ERRO_SEM_PERMISSAO;
+        }
+        r = arq_listar(aberto_pos[i], dados, tam);
+    } senao se(escrita == 1) {
+        r = arq_escrever(aberto_arq[i], aberto_pos[i], dados, tam);
+    } senao {
+        r = arq_ler(aberto_arq[i], aberto_pos[i], dados, tam);
+    }
+    se(r > 0) {
+        aberto_pos[i] += r;
+    }
+    retorne r;
+}
+
+// apaga o arquivo e invalida os descritores abertos nele
+longo aberto_apagar(car* nome) {
+    longo arq = arq_abrir(nome, 0);
+    se(arq < 0) {
+        retorne arq;
+    }
+    por(int i = 0; i < ABERTOS_MAX; i++) {
+        se(aberto_arq[i] == (int)arq) {
+            aberto_dono[i] = 0;
+        }
+    }
+    retorne arq_apagar(nome);
+}
+
+nulo aberto_fechar(int i) {
+    aberto_dono[i] = 0;
+}

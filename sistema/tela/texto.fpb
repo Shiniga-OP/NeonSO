@@ -13,6 +13,13 @@ estatico int con_fg;
 estatico int con_bg;
 // 1 quando o byte anterior foi 0xC3(início de uma letra acentuada em UTF-8)
 estatico int con_pend;
+// estado da sequência ANSI, guardado entre uma escrita e outra:
+// 0 = texto comum, 1 = veio ESC, 2 = dentro de ESC[
+estatico int ansi_estado;
+// os dois primeiros parâmetros (linha e coluna) e qual está sendo lido
+estatico int ansi_p1;
+estatico int ansi_p2;
+estatico int ansi_indice;
 // retângulo em pixels que mudou desde a última atualização da tela
 estatico int suj_ativo;
 estatico int suj_x0;
@@ -165,12 +172,6 @@ nulo con_desenhar(int v) {
     con_col++;
 }
 
-// manda o byte pra UART e pra tela, sem atualizar a tela
-nulo con_saida(car c) {
-    int v = ((int)c) & 255;
-    con_desenhar(v);
-}
-
 nulo con_iniciar() {
     // a fonte é de 8x8
     COLUNAS = LARGURA / 8;
@@ -180,6 +181,7 @@ nulo con_iniciar() {
     con_col = 0;
     con_lin = 0;
     con_pend = 0;
+    ansi_estado = 0;
     suj_ativo = 0;
     limpar_tela(0xFF000000L);
     att_tela();
@@ -192,6 +194,82 @@ nulo con_limpar() {
     suj_ativo = 0;
     con_apagar_area();
     att_tela();
+}
+
+// executa o comando que fecha uma sequência ESC[. Os que não são tratados são ignorados
+nulo con_ansi_comando(int v) {
+    // H (72): posiciona o cursor. Linha e coluna começam em 1
+    se(v == 72) {
+        con_lin = 0;
+        con_col = 0;
+        se(ansi_p1 > 0) {
+            con_lin = ansi_p1 - 1;
+        }
+        se(ansi_p2 > 0) {
+            con_col = ansi_p2 - 1;
+        }
+        se(con_lin >= LINHAS) {
+            con_lin = LINHAS - 1;
+        }
+        se(con_col >= COLUNAS) {
+            con_col = COLUNAS - 1;
+        }
+        con_pend = 0;
+        retorne;
+    }
+    // 2J (74): apaga a tela sem mover o cursor
+    se(v == 74 && ansi_p1 == 2) {
+        int col = con_col;
+        int lin = con_lin;
+        con_limpar();
+        con_col = col;
+        con_lin = lin;
+    }
+}
+
+// trata um byte de saída: separa as sequências ANSI do texto, sem atualizar a tela
+nulo con_saida(car c) {
+    int v = ((int)c) & 255;
+    // ESC (27) começa uma sequência
+    se(v == 27) {
+        ansi_estado = 1;
+        retorne;
+    }
+    se(ansi_estado == 1) {
+        ansi_estado = 0;
+        // '[' (91)
+        se(v == 91) {
+            ansi_estado = 2;
+            ansi_p1 = 0;
+            ansi_p2 = 0;
+            ansi_indice = 0;
+        }
+        retorne;
+    }
+    se(ansi_estado == 2) {
+        // dígitos (48 a 57)
+        se(v >= 48 && v <= 57) {
+            se(ansi_indice == 0 && ansi_p1 < 1000) {
+                ansi_p1 = ansi_p1 * 10 + v - 48;
+            }
+            se(ansi_indice == 1 && ansi_p2 < 1000) {
+                ansi_p2 = ansi_p2 * 10 + v - 48;
+            }
+            retorne;
+        }
+        // ';' (59) separa os parâmetros
+        se(v == 59) {
+            ansi_indice++;
+            retorne;
+        }
+        // byte final (64 a 126) encerra a sequência
+        se(v >= 64 && v <= 126) {
+            ansi_estado = 0;
+            con_ansi_comando(v);
+        }
+        retorne;
+    }
+    con_desenhar(v);
 }
 
 nulo con_car(car c) {

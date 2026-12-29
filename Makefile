@@ -129,7 +129,9 @@ disco.img: bootloader.bin kernel.bin programas.tar modulos.tar
 	@echo "Tamanho do bootloader:" `stat -c%s bootloader.bin` "bytes"
 	@echo "Tamanho do kernel:" `stat -c%s kernel.bin` "bytes"
 	@test `stat -c%s bootloader.bin` -le 262144 || { echo "bootloader passou do setor 512"; exit 1; }
-	dd if=/dev/zero of=$@ bs=512 count=5120 2>/dev/null
+	# zera só o sistema(setores 0 a 5119). A área de arquivos(5120 a 6143) continua
+	dd if=/dev/zero of=$@ bs=512 count=5120 conv=notrunc 2>/dev/null
+	truncate -s $$(( 6144 * 512 )) $@
 	dd if=bootloader.bin of=$@ bs=512 conv=notrunc 2>/dev/null
 	dd if=kernel.bin of=$@ bs=512 seek=512 conv=notrunc 2>/dev/null
 	mod=$$(( 512 + ($$(stat -c%s kernel.bin) + 511) / 512 )); \
@@ -140,12 +142,13 @@ disco.img: bootloader.bin kernel.bin programas.tar modulos.tar
 	@echo "Disco criado. Verificando setor 512:"
 	@dd if=disco.img bs=512 skip=512 count=1 2>/dev/null | od -x | head -3
 
+# o disco.img fica, pra não perder os arquivos
 limpar:
 	rm -f bootloader.elf bootloader.bin \
 		kernel.elf kernel.corpo kernel.bin \
 		$(PROGRAMAS:%=%.elf) $(PROGRAMAS:%=%.corpo) $(PROGRAMAS:%=%.bin) \
 		$(NE) $(BIBLIS_NE:%=%.o) $(PROGRAMAS_NE:%=%.o) $(BIBLIS_NE:%=%.asm) $(PROGRAMAS_NE:%=%.asm) \
-		programas.tar modulos.tar disco.img alto.dtb \
+		programas.tar modulos.tar alto.dtb \
 		$(MODULOS) $(MODULOS:.ne=.o) $(MODULOS:.ne=.asm) $(MODULOS_VIRTIO:%.ne=nucleo/drivers/virtio/%.asm) $(MODULOS_SUNXI:%.ne=nucleo/drivers/allwinner/%.asm)
 	rm -rf raiz
 

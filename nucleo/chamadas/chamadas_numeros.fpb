@@ -25,6 +25,7 @@
     #macro CHAMADA_EXECUTAR 11 #macrofim
     #macro CHAMADA_ESPERAR 114 #macrofim
     #macro CHAMADA_CONTROLAR 54 #macrofim
+    #macro CHAMADA_REMOVER 328 #macrofim
 #senao
     #macro CHAMADA_LER 63 #macrofim
     #macro CHAMADA_ESCREVER 64 #macrofim
@@ -46,6 +47,7 @@
     #macro CHAMADA_EXECUTAR 221 #macrofim
     #macro CHAMADA_ESPERAR 260 #macrofim
     #macro CHAMADA_CONTROLAR 29 #macrofim
+    #macro CHAMADA_REMOVER 35 #macrofim
 #sefim
 
 estatico final longo ERRO_DESCRITOR_INVALIDO = -9;

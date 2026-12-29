@@ -36,19 +36,38 @@ estatico byte[1] status_byte;
 
     @sobrepor
     int ler_setores(longo setor, longo conta, longo destino) {
+        // tipo 0 = ler. Dados: gravar + proximo = 2(o dispositivo preenche a memória)
+        retorne transferir(0, setor, conta, destino, 0x0002000300000200L);
+    }
+
+    @sobrepor
+    int escrever_setores(longo setor, longo conta, longo origem) {
+        // tipo 1 = gravar. Dados: só proximo = 2(o dispositivo lê a memória)
+        retorne transferir(1, setor, conta, origem, 0x0002000100000200L);
+    }
+
+    @sobrepor
+    longo total_setores() {
+        // a capacidade fica no byte 0x100 da configuração(int 64)
+        int* r = (int*)base;
+        retorne r[64];
+    }
+
+    // um pedido por setor. "dados" são o tamanho, as marcas e o proximo do descritor 1
+    int transferir(longo tipo, longo setor, longo conta, longo memoria, longo dados) {
         int* r = (int*)base;
         enquanto(conta > 0) {
             status_byte[0] = 255;
-            blk_req[0] = 0;
+            blk_req[0] = tipo;
             blk_req[1] = setor;
             por(int i = 0; i < 16; i = i + 1) {
                 desc_tabela[i] = 0;
             }
-            // 0: requisição(16 bytes, proximo = 1) | 1: dados(512 bytes, gravar + proximo = 2) | 2: status(1 byte, gravar)
+            // 0: requisição(16 bytes, proximo = 1) | 1: dados(512 bytes, marcas conforme o tipo) | 2: status(1 byte, gravar)
             desc_tabela[0] = para_fisico((longo)blk_req);
             desc_tabela[1] = 0x0001000100000010L;
-            desc_tabela[2] = para_fisico(destino);
-            desc_tabela[3] = 0x0002000300000200L;
+            desc_tabela[2] = para_fisico(memoria);
+            desc_tabela[3] = dados;
             desc_tabela[4] = para_fisico((longo)status_byte);
             desc_tabela[5] = 0x200000001L;
             curto idx = disponivel_anel[1];
@@ -72,7 +91,7 @@ estatico byte[1] status_byte;
                 retorne 1;
             }
             setor = setor + 1;
-            destino = destino + 512;
+            memoria = memoria + 512;
             conta = conta - 1;
         }
         retorne 0;

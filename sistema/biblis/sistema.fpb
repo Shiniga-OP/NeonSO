@@ -22,3 +22,38 @@ longo executar(car* nome, longo* argv) {
 longo esperar(longo pid, int* status) {
     retorne #chamada_sistema 19, pid, status, 0, 0;
 }
+
+// 0x4401 = CTL_SISTEMA_DESLIGAR. Só volta se falhar
+longo desligar() {
+    longo[4] nada = { 0, 0, 0, 0 };
+    retorne #chamada_sistema 26, 0, 0x4401, nada;
+}
+
+// modos: 0x1 = escrita, 0x40 = criar, 0x200 = zerar. Negativo = erro
+longo desc_abrir(car* caminho, int modos) {
+    retorne #chamada_sistema 6, -100, caminho, modos;
+}
+
+longo desc_escrever(longo desc, car* dados, longo tam) {
+    retorne #chamada_sistema 1, desc, dados, tam;
+}
+
+// devolve os bytes lidos, 0 no fim do arquivo
+longo desc_ler(longo desc, car* destino, longo tam) {
+    retorne #chamada_sistema 8, desc, destino, tam;
+}
+
+// apaga um arquivo. Negativo = erro
+longo desc_apagar(car* caminho) {
+    retorne #chamada_sistema 22, -100, caminho, 0;
+}
+
+longo desc_fechar(longo desc) {
+    retorne #chamada_sistema 7, desc;
+}
+
+// pede ao console para limpar a tela. 0x4302 = CTL_CONSOLE_LIMPAR
+nulo limpar() {
+    longo[4] nada = { 0, 0, 0, 0 };
+    #chamada_sistema 26, 1, 0x4302, nada;
+}

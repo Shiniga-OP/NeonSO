@@ -12,6 +12,8 @@ estatico car[128] linha;
 estatico longo[17] palavras;
 estatico int[1] estado_filho;
 
+estatico final car* versao = "0.0.2";
+
 // recua o cursor e apaga o último caractere
 nulo apagar_car() {
     car[3] a;
@@ -95,19 +97,140 @@ nulo rodar_programa() {
     }
 }
 
+// monta "/arq/nome" em "caminho". 0 = ok, 1 = nome grande demais
+int montar_caminho(car* caminho, car* nome) {
+    car* prefixo = "/arq/";
+    por(int i = 0; i < 5; i++) {
+        caminho[i] = prefixo[i];
+    }
+    int t = 0;
+    enquanto(t < 27 && nome[t] != 0) {
+        caminho[5 + t] = nome[t];
+        t++;
+    }
+    caminho[5 + t] = 0;
+    se(nome[t] != 0) {
+        escrever("[NC]: nome grande demais\n");
+        retorne 1;
+    }
+    retorne 0;
+}
+
+// escreve na tela o conteúdo de um caminho
+nulo mostrar(car* caminho) {
+    longo desc = desc_abrir(caminho, 0);
+    se(desc < 0) {
+        escreverf("[NC]: não foi possível abrir, erro %l\n", desc);
+        retorne;
+    }
+    car[128] parte;
+    longo r = desc_ler(desc, parte, 128);
+    enquanto(r > 0) {
+        desc_escrever(1, parte, r);
+        r = desc_ler(desc, parte, 128);
+    }
+    se(r < 0) {
+        escreverf("[NC]: não foi possível ler, erro %l\n", r);
+    }
+    desc_fechar(desc);
+}
+
+nulo ver(int n) {
+    se(n != 2) {
+        escrever("uso: ver <nome>\n");
+        retorne;
+    }
+    car[33] caminho;
+    se(montar_caminho(caminho, (car*)palavras[1]) != 0) {
+        retorne;
+    }
+    mostrar(caminho);
+}
+
+nulo listar(int n) {
+    se(n != 1) {
+        escrever("uso: listar\n");
+        retorne;
+    }
+    mostrar("/arq/");
+}
+
+nulo apagar_arquivo(int n) {
+    se(n != 2) {
+        escrever("uso: apagar <nome>\n");
+        retorne;
+    }
+    car[33] caminho;
+    se(montar_caminho(caminho, (car*)palavras[1]) != 0) {
+        retorne;
+    }
+    longo r = desc_apagar(caminho);
+    se(r < 0) {
+        escreverf("[NC]: não foi possível apagar, erro %l\n", r);
+    }
+}
+
+// grava as palavras, a partir da terceira, em "/arq/nome"
+nulo gravar(int n) {
+    se(n < 3) {
+        escrever("uso: gravar <nome> <texto>\n");
+        retorne;
+    }
+    car[33] caminho;
+    se(montar_caminho(caminho, (car*)palavras[1]) != 0) {
+        retorne;
+    }
+    // 0x241 = escrita, criar e zerar
+    longo desc = desc_abrir(caminho, 0x241);
+    se(desc < 0) {
+        escreverf("[NC]: não foi possível abrir, erro %l\n", desc);
+        retorne;
+    }
+    por(int i = 2; i < n; i++) {
+        car* palavra = (car*)palavras[i];
+        longo tam = 0;
+        enquanto(palavra[tam] != 0) {
+            tam++;
+        }
+        longo r = desc_escrever(desc, palavra, tam);
+        se(r >= 0) {
+            car* fim = " ";
+            se(i == n - 1) {
+                fim = "\n";
+            }
+            r = desc_escrever(desc, fim, 1);
+        }
+        se(r < 0) {
+            escreverf("[NC]: não foi possível gravar, erro %l\n", r);
+            i = n;
+        }
+    }
+    desc_fechar(desc);
+}
+
 nulo executar_comando(int n) {
     car* cmd = (car*)palavras[0];
     se(texcomp(cmd, "ajuda") == 1) {
         escrever("ajuda: lista os comandos\n");
         escrever("versao: versão do sistema\n");
+        escrever("limpar: limpa a tela\n");
         escrever("eco <texto>: repete o texto\n");
         escrever("tempo: segundos desde a inicialização\n");
         escrever("sair: encerra o NC\n");
+        escrever("desligar: desliga a máquina\n");
+        escrever("gravar <nome> <texto>: grava o texto em um arquivo\n");
+        escrever("ver <nome>: mostra o arquivo\n");
+        escrever("listar: mostra os nomes dos arquivos\n");
+        escrever("apagar <nome>: apaga o arquivo\n");
         escrever("<programa> [argumentos]: executa o programa do disco\n");
         retorne;
     }
+    se(texcomp(cmd, "limpar") == 1) {
+        limpar();
+        retorne;
+    }
     se(texcomp(cmd, "versao") == 1) {
-        escrever("Neon Comando 0.0.1\n");
+        escreverf("Neon Comando v%t\n", versao);
         retorne;
     }
     se(texcomp(cmd, "eco") == 1) {
@@ -126,6 +249,27 @@ nulo executar_comando(int n) {
     }
     se(texcomp(cmd, "sair") == 1) {
         sair(0);
+        retorne;
+    }
+    se(texcomp(cmd, "desligar") == 1) {
+        desligar();
+        escrever("[NC]: não foi possível desligar\n");
+        retorne;
+    }
+    se(texcomp(cmd, "ver") == 1) {
+        ver(n);
+        retorne;
+    }
+    se(texcomp(cmd, "listar") == 1) {
+        listar(n);
+        retorne;
+    }
+    se(texcomp(cmd, "apagar") == 1) {
+        apagar_arquivo(n);
+        retorne;
+    }
+    se(texcomp(cmd, "gravar") == 1) {
+        gravar(n);
         retorne;
     }
     rodar_programa();

@@ -171,3 +171,15 @@ nulo cpu_sincronizar_codigo() {
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
 }
+
+// pede o SYSTEM_OFF do PSCI: 1 = hvc, 2 = smc. Só volta se falhar
+nulo cpu_desligar(int metodo) {
+    se(metodo == 1) {
+        #escrever_reg<"r0", 0x84000008L>;
+        #instrucao<HIP_CHAMADA>;
+    }
+    se(metodo == 2) {
+        #escrever_reg<"r0", 0x84000008L>;
+        #instrucao<SEG_CHAMADA>;
+    }
+}

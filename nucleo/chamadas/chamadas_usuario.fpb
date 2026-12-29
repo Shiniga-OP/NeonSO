@@ -2,6 +2,7 @@
 // chamadas de sistema vindas do EL0: clonar, esperar, mapear e as demais(executar está em executar.fpb, descritores em chamadas_descritores.fpb)
 #incluir "../../plataforma.fpb"
 #incluir "../drivers/terminal.fpb"
+#incluir "../drivers/energia.fpb"
 #incluir "../cpu/cpu.fpb"
 #incluir "../processos/carregador.fpb"
 #incluir "../processos/tabela.fpb"
@@ -99,23 +100,33 @@ nulo processos_chamada(longo* q) {
     Processo* p = (Processo*)processos[atual];
     longo num = cpu_num_chamada(q);
     se(num == CHAMADA_ESCREVER) {
-        fd_transferir(p, q, 1);
+        desc_transferir(p, q, 1);
         retorne;
     }
     se(num == CHAMADA_LER) {
-        fd_transferir(p, q, 0);
+        desc_transferir(p, q, 0);
         retorne;
     }
     se(num == CHAMADA_ABRIR) {
-        fd_abrir(p, q);
+        desc_abrir(p, q);
+        retorne;
+    }
+    se(num == CHAMADA_REMOVER) {
+        desc_apagar(q);
         retorne;
     }
     se(num == CHAMADA_FECHAR) {
-        fd_fechar(p, q);
+        desc_fechar(p, q);
+        retorne;
+    }
+    // 0x4401 = CTL_SISTEMA_DESLIGAR
+    se(num == CHAMADA_CONTROLAR && cpu_arg(q, 1) == 0x4401) {
+        energia_desligar();
+        cpu_def_ret(q, ERRO_NAO_IMPLEMENTADA);
         retorne;
     }
     se(num == CHAMADA_CONTROLAR) {
-        fd_controlar(p, q);
+        desc_controlar(p, q);
         retorne;
     }
     se(num == CHAMADA_SAIR || num == CHAMADA_SAIR_GRUPO) {
@@ -161,7 +172,7 @@ nulo processos_chamada(longo* q) {
         se((cpu_arg(q, 3) & 0x20) != 0) {
             cpu_def_ret(q, mapear_no_processo(p, cpu_arg(q, 1)));
         } senao {
-            fd_mapear(p, q);
+            desc_mapear(p, q);
         }
         retorne;
     }

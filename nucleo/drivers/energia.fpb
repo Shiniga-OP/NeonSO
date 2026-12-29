@@ -1,0 +1,25 @@
+// nucleo/drivers/energia.fpb
+#incluir "dtb.fpb"
+#incluir "../cpu/cpu.fpb"
+
+// 1 = hvc, 2 = smc, 0 = sem PSCI
+int energia_metodo() {
+    int m = dtb_valor("arm,psci-1.0", "method", 0);
+    se(m == 0) {
+        m = dtb_valor("arm,psci-0.2", "method", 0);
+    }
+    // os bytes do texto "hvc"
+    se(m == 0x68766300) {
+        retorne 1;
+    }
+    // os bytes do texto "smc"
+    se(m == 0x736D6300) {
+        retorne 2;
+    }
+    retorne 0;
+}
+
+// só volta se falhar
+nulo energia_desligar() {
+    cpu_desligar(energia_metodo());
+}

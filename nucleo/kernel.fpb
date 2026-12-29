@@ -17,6 +17,8 @@
 #incluir "drivers/modulos.fpb"
 #incluir "drivers/i2c.fpb"
 
+estatico final car* versao = "0.0.4\n";
+
 // para placa sem UART: o que iria para ela aparece no console da tela
 #classe UartTela herda Uart {
     @sobrepor
@@ -81,7 +83,8 @@ nulo principal() {
     // o bootloader passa o endereço da árvore no registrador
     dtb_def(dtb_entrada);
     uart_config();
-    escrever_tex("[Kernel]: Neon 0.0.3\n");
+    escrever_tex("[Kernel]: Neon v");
+    escrever_tex(versao);
     escrever_tex("[Kernel]: executando no nível ");
     escrever_decimal(cpu_nivel());
     escrever_tex("\n");

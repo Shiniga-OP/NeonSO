@@ -2,6 +2,7 @@
 // área de trabalho: clique nos botões, ou "t" troca o tema e "s" sai
 #incluir "~impressao.fpb"
 #incluir "../biblis/grafico.fpb"
+#incluir "../biblis/sistema.fpb"
 
 estatico int escuro = 1;
 estatico int janela_aberta = 1;
@@ -79,11 +80,12 @@ nulo desenhar() {
     graf_retangulo(108, barra + 4, 144, 32, cor_janela);
     graf_texto("Teclado", 124, barra + 12, 2, cor_texto);
     se(menu_aberto == 1) {
-        graf_retangulo(0, barra - 120, 240, 120, cor_borda);
-        graf_retangulo(3, barra - 117, 234, 114, cor_janela);
-        graf_texto("Janela", 16, barra - 104, 2, cor_texto);
-        graf_texto("Trocar tema", 16, barra - 68, 2, cor_texto);
-        graf_texto("Sair", 16, barra - 32, 2, cor_texto);
+        graf_retangulo(0, barra - 160, 240, 160, cor_borda);
+        graf_retangulo(3, barra - 157, 234, 154, cor_janela);
+        graf_texto("Janela", 16, barra - 144, 2, cor_texto);
+        graf_texto("Trocar tema", 16, barra - 104, 2, cor_texto);
+        graf_texto("Sair", 16, barra - 64, 2, cor_texto);
+        graf_texto("Desligar", 16, barra - 24, 2, cor_texto);
     }
 }
 
@@ -99,19 +101,21 @@ nulo trocar_tema() {
     graf_def_tema(escuro);
 }
 
-// 1 se é pra sair
+// 0 = continua, 1 = sair, 2 = desligar
 int clicar(int x, int y) {
     int barra = alt_util - 40;
     se(menu_aberto == 1) {
         menu_aberto = 0;
-        se(x < 240 && y >= barra - 120 && y < barra) {
-            int item = (y - (barra - 120)) / 40;
+        se(x < 240 && y >= barra - 160 && y < barra) {
+            int item = (y - (barra - 160)) / 40;
             se(item == 0) {
                 janela_aberta = 1;
             } senao se(item == 1) {
                 trocar_tema();
-            } senao {
+            } senao se(item == 2) {
                 retorne 1;
+            } senao {
+                retorne 2;
             }
         }
     } senao se(x >= 108 && x < 252 && y >= barra && y < alt_util) {
@@ -189,5 +193,9 @@ nulo inicio() {
     mostrar_teclado(1);
     se(teclado >= 0) {
         #chamada_sistema 7, teclado;
+    }
+    se(sair_agora == 2) {
+        desligar();
+        escrever("[area]: não foi possível desligar\n");
     }
 }

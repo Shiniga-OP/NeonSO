@@ -1,0 +1,237 @@
+// nucleo/arquivos/arquivos.fpb
+// sistema de arquivos plano na área reservada do disco(setores 5120 a 6143)
+// setor 5120: diretório com 16 entradas de 32 bytes(nome[28] e tamanho)
+// depois vêm 63 setores contíguos por arquivo. Área zerada = sistema vazio
+#incluir "../../plataforma.fpb"
+#incluir "../drivers/disco.fpb"
+#incluir "../chamadas/chamadas_numeros.fpb"
+
+estatico final int ARQ_SETOR = 5120;
+estatico final int ARQ_MAX = 16;
+estatico final int ARQ_NOME_MAX = 28;
+estatico final int ARQ_SETORES = 63;
+estatico final int ARQ_TAM_MAX = 32256;
+
+estatico car[512] arq_dir;
+estatico car[512] arq_temp;
+estatico int arq_pronto = 0;
+
+car* arq_nome(int i) {
+    retorne (car*)((longo)arq_dir + i * 32);
+}
+
+int* arq_tam(int i) {
+    retorne (int*)((longo)arq_dir + i * 32 + ARQ_NOME_MAX);
+}
+
+// 0 = ok
+int arq_iniciar() {
+    se(arq_pronto == 1) {
+        retorne 0;
+    }
+    Disco* d = disco_procurar();
+    se(d == 0) {
+        retorne 1;
+    }
+    se(d.ler_setores(ARQ_SETOR, 1, (longo)arq_dir) != 0) {
+        retorne 1;
+    }
+    arq_pronto = 1;
+    retorne 0;
+}
+
+int arq_salvar_dir() {
+    Disco* d = disco_procurar();
+    retorne d.escrever_setores(ARQ_SETOR, 1, (longo)arq_dir);
+}
+
+int arq_mesmo_nome(car* a, car* b) {
+    por(int i = 0; i < ARQ_NOME_MAX; i++) {
+        se(a[i] != b[i]) {
+            retorne 0;
+        }
+        se(a[i] == 0) {
+            retorne 1;
+        }
+    }
+    retorne 0;
+}
+
+int arq_procurar(car* nome) {
+    por(int i = 0; i < ARQ_MAX; i++) {
+        car* n = arq_nome(i);
+        se(n[0] != 0 && arq_mesmo_nome(n, nome) == 1) {
+            retorne i;
+        }
+    }
+    retorne -1;
+}
+
+int arq_existe(int i) {
+    se(i < 0 || i >= ARQ_MAX || arq_pronto == 0) {
+        retorne 0;
+    }
+    car* n = arq_nome(i);
+    se(n[0] == 0) {
+        retorne 0;
+    }
+    retorne 1;
+}
+
+// devolve o índice do arquivo, ou um erro negativo
+longo arq_abrir(car* nome, int criar) {
+    se(arq_iniciar() != 0) {
+        retorne ERRO_IO;
+    }
+    int tam = 0;
+    enquanto(tam < ARQ_NOME_MAX && nome[tam] != 0) {
+        tam++;
+    }
+    se(tam == 0 || tam == ARQ_NOME_MAX) {
+        retorne ERRO_ARG_INVALIDO;
+    }
+    int i = arq_procurar(nome);
+    se(i >= 0) {
+        retorne i;
+    }
+    se(criar == 0) {
+        retorne ERRO_NAO_EXISTE;
+    }
+    por(int j = 0; j < ARQ_MAX; j++) {
+        car* n = arq_nome(j);
+        se(n[0] == 0) {
+            por(int k = 0; k < ARQ_NOME_MAX; k++) {
+                n[k] = 0;
+            }
+            por(int k = 0; k < tam; k++) {
+                n[k] = nome[k];
+            }
+            int* t = arq_tam(j);
+            t[0] = 0;
+            se(arq_salvar_dir() != 0) {
+                retorne ERRO_IO;
+            }
+            retorne j;
+        }
+    }
+    retorne ERRO_SEM_MEMORIA;
+}
+
+// copia entre a memória e o arquivo, um setor por vez
+longo arq_copiar(int i, longo pos, car* dados, longo tam, int gravar) {
+    Disco* d = disco_procurar();
+    longo feito = 0;
+    enquanto(feito < tam) {
+        longo atual_pos = pos + feito;
+        longo setor = ARQ_SETOR + 1 + i * ARQ_SETORES + (atual_pos >> 9);
+        longo inicio = atual_pos & 511;
+        longo parte = 512 - inicio;
+        se(parte > tam - feito) {
+            parte = tam - feito;
+        }
+        se(d.ler_setores(setor, 1, (longo)arq_temp) != 0) {
+            retorne ERRO_IO;
+        }
+        por(longo j = 0; j < parte; j++) {
+            se(gravar == 1) {
+                arq_temp[inicio + j] = dados[feito + j];
+            } senao {
+                dados[feito + j] = arq_temp[inicio + j];
+            }
+        }
+        se(gravar == 1 && d.escrever_setores(setor, 1, (longo)arq_temp) != 0) {
+            retorne ERRO_IO;
+        }
+        feito += parte;
+    }
+    retorne feito;
+}
+
+// devolve quantos bytes leu, 0 no fim do arquivo
+longo arq_ler(int i, longo pos, car* destino, longo tam) {
+    se(arq_existe(i) == 0) {
+        retorne ERRO_DESCRITOR_INVALIDO;
+    }
+    se(pos < 0 || tam < 0) {
+        retorne ERRO_ARG_INVALIDO;
+    }
+    int* t = arq_tam(i);
+    se(pos >= t[0]) {
+        retorne 0;
+    }
+    se(tam > t[0] - pos) {
+        tam = t[0] - pos;
+    }
+    retorne arq_copiar(i, pos, destino, tam, 0);
+}
+
+// devolve quantos bytes gravou. Não deixa buracos antes de "pos"
+longo arq_escrever(int i, longo pos, car* origem, longo tam) {
+    se(arq_existe(i) == 0) {
+        retorne ERRO_DESCRITOR_INVALIDO;
+    }
+    int* t = arq_tam(i);
+    se(pos < 0 || pos > t[0] || tam < 0) {
+        retorne ERRO_ARG_INVALIDO;
+    }
+    se(tam > ARQ_TAM_MAX - pos) {
+        retorne ERRO_SEM_MEMORIA;
+    }
+    longo feito = arq_copiar(i, pos, origem, tam, 1);
+    se(feito < 0) {
+        retorne feito;
+    }
+    se(pos + feito > t[0]) {
+        t[0] = (int)(pos + feito);
+        se(arq_salvar_dir() != 0) {
+            retorne ERRO_IO;
+        }
+    }
+    retorne feito;
+}
+
+// escreve os nomes, um por linha, a partir do byte "pos" da listagem. 0 no fim
+longo arq_listar(longo pos, car* destino, longo tam) {
+    longo atual_pos = 0;
+    longo feito = 0;
+    por(int i = 0; i < ARQ_MAX; i++) {
+        car* n = arq_nome(i);
+        se(n[0] != 0) {
+            int k = 0;
+            int fim = 0;
+            enquanto(fim == 0) {
+                car c = n[k];
+                se(c == 0) {
+                    c = (car)10;
+                    fim = 1;
+                }
+                se(atual_pos >= pos && feito < tam) {
+                    destino[feito] = c;
+                    feito++;
+                }
+                atual_pos++;
+                k++;
+            }
+        }
+    }
+    retorne feito;
+}
+
+longo arq_apagar(car* nome) {
+    longo i = arq_abrir(nome, 0);
+    se(i < 0) {
+        retorne i;
+    }
+    car* n = arq_nome((int)i);
+    n[0] = 0;
+    se(arq_salvar_dir() != 0) {
+        retorne ERRO_IO;
+    }
+    retorne 0;
+}
+
+int arq_zerar(int i) {
+    int* t = arq_tam(i);
+    t[0] = 0;
+    retorne arq_salvar_dir();
+}
