@@ -37,9 +37,15 @@ longo cpu_nivel() {
     retorne 1L;
 }
 
+// no boot a frio o CNTVOFF é indefinido: conta a partir da primeira leitura
+estatico longo cpu_base_contador;
+
 longo cpu_contador() {
     longo c = #ler_reg<CNTVCT_EL0>;
-    retorne c;
+    se(cpu_base_contador == 0) {
+        cpu_base_contador = c;
+    }
+    retorne c - cpu_base_contador;
 }
 
 // batidas do contador por segundo

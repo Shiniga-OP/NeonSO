@@ -1,16 +1,20 @@
 // nucleo/drivers/allwinner/toque_sunxi.fpb
 // como o A33 liga o GSL: um pino PH, dito na árvore
-#incluir "disco_sunxi.fpb"
 #incluir "../toque/gsl.fpb"
+#incluir "../toque/teclado_toque.fpb"
+
+// do kernel, sem corpo
+longo sunxi_ccu_obter();
+nulo* malocar(longo tam);
 
 #classe ToqueGslSunxi herda ToqueGsl {
     @sobrepor
     nulo energia() {
-        int* dados = (int*)(sunxi_ccu + 0x90CL);
+        int* dados = (int*)(sunxi_ccu_obter() + 0x90CL);
         int pino = dtb_valor("silead,gsl1680", "pino-ph", 1);
         int bit = 1 << pino;
         // o pino começa desligado: põe como saída
-        int* modo = (int*)(sunxi_ccu + 0x8FCL + (longo)(pino >> 3) * 4);
+        int* modo = (int*)(sunxi_ccu_obter() + 0x8FCL + (longo)(pino >> 3) * 4);
         int desloc = (pino & 7) * 4;
         modo[0] = (modo[0] & ~(7 << desloc)) | (1 << desloc);
         dados[0] = dados[0] & ~bit;
@@ -20,8 +24,43 @@
     }
 }
 
+#classe Ponteiro {
+    int ler(int* p);
+}
+
+nulo ponteiro_def(Ponteiro* p);
+
+#classe PonteiroToque herda Ponteiro {
+    int x;
+    int y;
+
+    PonteiroToque() {
+        x = 0;
+        y = 0;
+    }
+
+    @sobrepor
+    int ler(int* p) {
+        int[2] t;
+        int tocando = (toque_ler(t) == 1) ? 1 : 0;
+        // sem o dedo, fica na última posição
+        se(tocando == 1) {
+            x = t[0];
+            y = t[1];
+        }
+        p[0] = x;
+        p[1] = y;
+        p[2] = tocando;
+        retorne 1;
+    }
+}
+
+// só assume se há I2C e não há outro teclado
+@exportar
 nulo toque_sunxi_registrar() {
-    se(i2c_principal != nulo) {
+    se(i2c_procurar() != nulo && teclado_procurar() == nulo) {
         toque_def(novo ToqueGslSunxi);
+        teclado_def(novo TecladoToque);
+        ponteiro_def(novo PonteiroToque);
     }
 }

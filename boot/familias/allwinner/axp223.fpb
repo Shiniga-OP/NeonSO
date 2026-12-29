@@ -70,7 +70,7 @@ int axp_escrever(int registro, int valor) {
     retorne rsb_transferir();
 }
 
-// liga DC1SW e DLDO1(3,3 V)
+// liga DC1SW, DLDO1 e LDO_IO1(toque), os dois LDO em 3,3 V
 // energia: erro(0 = ok), número do AXP, saídas antes e depois(registrador 0x12)
 nulo energia_ligar(int* energia) {
     energia[0] = 0;
@@ -90,6 +90,11 @@ nulo energia_ligar(int* energia) {
     }
     se(axp_escrever(0x15, 26) != 0 || axp_escrever(0x12, saidas | 0x88) != 0) {
         energia[0] = 3;
+        retorne;
+    }
+    // LDO_IO1: tensão no 0x93 e GPIO1 como LDO no 0x92
+    se(axp_escrever(0x93, 26) != 0 || axp_escrever(0x92, 0x03) != 0) {
+        energia[0] = 4;
         retorne;
     }
     pausar(1000000);

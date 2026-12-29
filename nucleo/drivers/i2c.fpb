@@ -26,25 +26,8 @@ nulo i2c_def(I2c* i) {
     i2c_principal = i;
 }
 
-// lê o ID do GSL1680(registrador 0xFC)
-nulo toque_id() {
-    se(i2c_principal == nulo) {
-        retorne;
-    }
-    byte[1] reg;
-    byte[4] id;
-    reg[0] = (byte)0xFC;
-    se(i2c_principal.escrever_ler(0x40, reg, 1, id, 4) != 0) {
-        escrever_tex("[toque]: falha ao ler o ID\n");
-        retorne;
-    }
-    longo valor = 0;
-    por(int i = 3; i >= 0; i--) {
-        valor = valor * 256 + (id[i] & 255);
-    }
-    escrever_tex("[toque]: ID ");
-    escrever_hex(valor);
-    escrever_tex("\n");
+I2c* i2c_procurar() {
+    retorne i2c_principal;
 }
 
 #incluir "allwinner/i2c_sunxi.fpb"

@@ -1,0 +1,150 @@
+// sistema/biblis/grafico.fpb
+// desenho em EL0, direto no quadro mapeado
+#incluir "../tela/fonte.fpb"
+#incluir "../tela/utf8.fpb"
+
+estatico longo graf_descritor;
+estatico longo graf_endereco;
+estatico int graf_largura;
+estatico int graf_altura;
+estatico int graf_passo;
+
+// cores do tema atual
+estatico int cor_fundo;
+estatico int cor_janela;
+estatico int cor_titulo;
+estatico int cor_borda;
+estatico int cor_texto;
+estatico int cor_texto_titulo;
+
+// 1 = escuro, 0 = claro
+nulo graf_def_tema(int escuro) {
+    se(escuro == 1) {
+        cor_fundo = (int)0xFF101418L;
+        cor_janela = (int)0xFF202428L;
+        cor_titulo = (int)0xFF1F3F6FL;
+        cor_borda = (int)0xFF4A5058L;
+        cor_texto = (int)0xFFD0D0D0L;
+        cor_texto_titulo = (int)0xFFE8E8E8L;
+    } senao {
+        cor_fundo = (int)0xFF3A6EA5L;
+        cor_janela = (int)0xFFECE9D8L;
+        cor_titulo = (int)0xFF0A55D0L;
+        cor_borda = (int)0xFF003C9CL;
+        cor_texto = (int)0xFF000000L;
+        cor_texto_titulo = (int)0xFFFFFFFFL;
+    }
+}
+
+// abre e mapeia a tela. Devolve 0, ou -1 se falhar
+int graf_iniciar() {
+    graf_descritor = #chamada_sistema 6, -100, "/disp/video", 2;
+    se(graf_descritor < 0) {
+        retorne -1;
+    }
+    longo[4] tela = { 0, 0, 0, 0 };
+    longo erro = #chamada_sistema 26, graf_descritor, 0x4E02, tela;
+    se(erro != 0) {
+        #chamada_sistema 7, graf_descritor;
+        retorne -1;
+    }
+    graf_largura = (int)tela[0];
+    graf_altura = (int)tela[1];
+    graf_passo = (int)(tela[2] / 4);
+    graf_endereco = #chamada_sistema 3, 0, tela[2] * tela[1], 3, 1, graf_descritor, 0;
+    se(graf_endereco < 0) {
+        #chamada_sistema 7, graf_descritor;
+        retorne -1;
+    }
+    graf_def_tema(1);
+    retorne 0;
+}
+
+// pinta um retângulo, cortando o que sair da tela
+nulo graf_retangulo(int x, int y, int l, int a, int cor) {
+    int x1 = x + l;
+    int y1 = y + a;
+    se(x < 0) {
+        x = 0;
+    }
+    se(y < 0) {
+        y = 0;
+    }
+    se(x1 > graf_largura) {
+        x1 = graf_largura;
+    }
+    se(y1 > graf_altura) {
+        y1 = graf_altura;
+    }
+    int* quadro = (int*)graf_endereco;
+    por(int j = y; j < y1; j++) {
+        por(int i = x; i < x1; i++) {
+            quadro[j * graf_passo + i] = cor;
+        }
+    }
+}
+
+// texto na fonte 8x8, ampliada "e" vezes. Acentos saem sem o acento
+nulo graf_texto(car* tex, int x, int y, int e, int cor) {
+    int i = 0;
+    enquanto(tex[i] != 0) {
+        int c = ((int)tex[i]) & 255;
+        i++;
+        se(c == 195 && tex[i] != 0) {
+            c = con_acento(((int)tex[i]) & 255);
+            i++;
+        }
+        se(c >= 32 && c <= 126) {
+            int base = (c - 32) * 8;
+            por(int r = 0; r < 8; r++) {
+                int bits = fonte[base + r];
+                por(int b = 0; b < 8; b++) {
+                    se(((bits >> b) & 1) == 1) {
+                        graf_retangulo(x + b * e, y + r * e, e, e, cor);
+                    }
+                }
+            }
+            x = x + 8 * e;
+        }
+    }
+}
+
+// janela quadrada: borda, barra de título e botão de fechar
+nulo graf_janela(car* titulo, int x, int y, int l, int a) {
+    graf_retangulo(x, y, l, a, cor_borda);
+    graf_retangulo(x + 3, y + 3, l - 6, a - 6, cor_janela);
+    graf_retangulo(x + 3, y + 3, l - 6, 32, cor_titulo);
+    graf_texto(titulo, x + 12, y + 11, 2, cor_texto_titulo);
+    graf_retangulo(x + l - 33, y + 7, 24, 24, (int)0xFFB03A2EL);
+    graf_texto("x", x + l - 29, y + 11, 2, (int)0xFFFFFFFFL);
+}
+
+// manda a tela inteira pra GPU
+nulo graf_atualizar() {
+    longo[4] area = { 0, 0, 0, 0 };
+    area[2] = graf_largura;
+    area[3] = graf_altura;
+    #chamada_sistema 26, graf_descritor, 0x4E01, area;
+}
+
+// manda só um retângulo pra GPU
+nulo graf_atualizar_area(int x, int y, int l, int a) {
+    se(x + l > graf_largura) {
+        l = graf_largura - x;
+    }
+    se(y + a > graf_altura) {
+        a = graf_altura - y;
+    }
+    longo[4] area = { 0, 0, 0, 0 };
+    area[0] = x;
+    area[1] = y;
+    area[2] = l;
+    area[3] = a;
+    #chamada_sistema 26, graf_descritor, 0x4E01, area;
+}
+
+nulo graf_fechar() {
+    graf_retangulo(0, 0, graf_largura, graf_altura, (int)0xFF000000L);
+    graf_atualizar();
+    #chamada_sistema 7, graf_descritor;
+}

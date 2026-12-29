@@ -99,22 +99,6 @@ estatico longo sunxi_ccu = 0x01C20000L;
         retorne livre(0x18, 0x80000000L);
     }
 
-    // depois da identificação: passa de 400 kHz para 12 MHz. 0 = ok
-    int acelerar() {
-        // para o relógio do cartão antes de mudar a fonte
-        escrever(base + 0x04, 0L);
-        escrever(base + 0x18, 0x80202000L);
-        se(livre(0x18, 0x80000000L) != 0) {
-            retorne 1;
-        }
-        // 24 MHz dividido por 2, amostra atrasada como no U-Boot
-        escrever(sunxi_ccu + 0x088L, 0x80500001L);
-        esperar_us(1000);
-        escrever(base + 0x04, 0x10000L);
-        escrever(base + 0x18, 0x80202000L);
-        retorne livre(0x18, 0x80000000L);
-    }
-
     // identifica e seleciona o cartão. 0 = ok
     int iniciar_cartao() {
         comando(0L, 0x8000L, 0L);
@@ -145,7 +129,7 @@ estatico longo sunxi_ccu = 0x01C20000L;
             retorne 1;
         }
         alta = ((ocr & 0x40000000L) != 0) ? 1 : 0;
-        retorne acelerar();
+        retorne 0;
     }
 
     @sobrepor

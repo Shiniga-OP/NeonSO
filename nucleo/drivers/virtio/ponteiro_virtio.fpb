@@ -1,0 +1,160 @@
+// nucleo/drivers/virtio/ponteiro_virtio.fpb
+// mesa do QEMU: virtio-input com eixos absolutos, sem interrupção
+#incluir "../../../plataforma.fpb"
+
+// registradores virtio-mmio, em índice de int
+#macro VIO_FILA_NOTIFICAR 20 #macrofim
+#macro VIO_INT_ACK 25 #macrofim
+
+// do kernel, sem corpo
+nulo* malocar(longo tam);
+nulo controlador_registrar(Controlador* c);
+nulo ponteiro_def(Ponteiro* p);
+Ponteiro* ponteiro_procurar();
+int virtio_serve(Dispositivo* d, int tipo);
+nulo virtio_iniciar(longo base, longo desc, longo disp, longo usado);
+longo para_fisico(longo e);
+nulo memoria_iniciar();
+longo paginas_alocar(int ordem);
+int video_largura();
+int video_altura();
+
+// mesmos campos e métodos, na mesma ordem do kernel
+#classe Dispositivo {
+    car* compativel;
+    longo compativel_tam;
+    longo base;
+    longo base2;
+    int ligado;
+    Dispositivo* prox;
+}
+
+#classe Controlador {
+    Controlador* prox;
+    int serve(Dispositivo* d);
+    int ligar(Dispositivo* d);
+}
+
+#classe Ponteiro {
+    int ler(int* p);
+}
+
+#classe PonteiroVirtio herda Ponteiro {
+    longo base;
+    longo dma;
+    int ultimo;
+    int x;
+    int y;
+    int apertado;
+
+    PonteiroVirtio(longo b) {
+        base = b;
+        dma = 0;
+        ultimo = 0;
+        x = 0;
+        y = 0;
+        apertado = 0;
+    }
+
+    nulo devolver(int id) {
+        int* r = (int*)base;
+        curto* disp = (curto*)(dma + 4096);
+        curto idx = disp[1];
+        disp[2 + (idx & 7)] = (curto)id;
+        disp[1] = (curto)(idx + 1);
+        #instrucao<BARREIRA_DADOS>;
+        r[VIO_FILA_NOTIFICAR] = 0;
+    }
+
+    nulo ligar_fila() {
+        memoria_iniciar();
+        dma = paginas_alocar(2);
+        se(dma == 0) {
+            retorne;
+        }
+        longo* desc = (longo*)dma;
+        curto* disp = (curto*)(dma + 4096);
+        por(int i = 0; i < 8; i++) {
+            desc[i * 2] = para_fisico(dma + 12288 + ((longo)i * 8));
+            desc[i * 2 + 1] = 0x200000008L;
+            disp[2 + i] = (curto)i;
+        }
+        disp[1] = 8;
+        virtio_iniciar(base, dma, dma + 4096, dma + 8192);
+        int* r = (int*)base;
+        #instrucao<BARREIRA_DADOS>;
+        r[VIO_FILA_NOTIFICAR] = 0;
+    }
+
+    @sobrepor
+    int ler(int* p) {
+        se(dma == 0) {
+            este.ligar_fila();
+            se(dma == 0) {
+                retorne 0;
+            }
+        }
+        int* r = (int*)base;
+        int* usado32 = (int*)(dma + 8192);
+        curto* usado = (curto*)(dma + 8192);
+        int mudou_botao = 0;
+        // para no botão, pra um clique rápido não sumir
+        enquanto(usado[1] != (curto)ultimo && mudou_botao == 0) {
+            #instrucao<BARREIRA_DADOS>;
+            int id = usado32[1 + (ultimo & 7) * 2];
+            curto* ev = (curto*)(dma + 12288 + ((longo)id * 8));
+            int* ev32 = (int*)(dma + 12288 + ((longo)id * 8));
+            int tipo = ev[0];
+            int codigo = ev[1];
+            int valor = ev32[1];
+            // 3 = eixo absoluto, de 0 a 32767
+            se(tipo == 3 && codigo == 0) {
+                x = valor * video_largura() / 32768;
+            }
+            se(tipo == 3 && codigo == 1) {
+                y = valor * video_altura() / 32768;
+            }
+            // 272 = botão esquerdo
+            se(tipo == 1 && codigo == 272) {
+                apertado = valor;
+                mudou_botao = 1;
+            }
+            ultimo++;
+            este.devolver(id);
+            r[VIO_INT_ACK] = 1;
+        }
+        p[0] = x;
+        p[1] = y;
+        p[2] = apertado;
+        retorne 1;
+    }
+}
+
+#classe ControladorPonteiroVirtio herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        se(virtio_serve(d, 18) == 0) {
+            retorne 0;
+        }
+        // configuração: bits de eventos(0x11) do tipo absoluto(3)
+        byte* c = (byte*)(d.base + 0x100);
+        c[0] = (byte)0x11;
+        c[1] = (byte)3;
+        #instrucao<BARREIRA_DADOS>;
+        retorne (c[2] != 0) ? 1 : 0;
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        se(ponteiro_procurar() != nulo) {
+            retorne 1;
+        }
+        ponteiro_def(novo PonteiroVirtio(d.base));
+        retorne 0;
+    }
+}
+
+@exportar
+nulo ponteiro_virtio_registrar() {
+    controlador_registrar(novo ControladorPonteiroVirtio);
+}

@@ -16,8 +16,6 @@
 #incluir "memoria/memoria.fpb"
 #incluir "drivers/modulos.fpb"
 #incluir "drivers/i2c.fpb"
-#incluir "drivers/allwinner/toque_sunxi.fpb"
-#incluir "drivers/toque/teclado_toque.fpb"
 
 // para placa sem UART: o que iria para ela aparece no console da tela
 #classe UartTela herda Uart {
@@ -96,11 +94,8 @@ nulo principal() {
         uart_def(novo UartTela);
     }
     escrever_tex("[Kernel]: Neon 0.0.3 no ar\n");
-    toque_sunxi_registrar();
-    teclado_toque_registrar();
     teclado_iniciar();
     cpu_config_interrupcoes();
-    toque_id();
     // o NC é o primeiro processo: só volta aqui se não puder rodar
     usuario_executar();
     kernel_parar("o NC não foi iniciado");

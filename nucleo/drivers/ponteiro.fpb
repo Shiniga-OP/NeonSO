@@ -1,0 +1,35 @@
+// nucleo/drivers/ponteiro.fpb
+// interface do ponteiro: posição e botão. O dispositivo vem dos módulos
+#incluir "../../plataforma.fpb"
+
+#classe Ponteiro {
+    // p[0] = x, p[1] = y, p[2] = apertado. 1 se ok
+    int ler(int* p) {
+        retorne 0;
+    }
+}
+
+// dá tabela de métodos à Ponteiro
+#classe PonteiroNulo herda Ponteiro {
+    @sobrepor
+    int ler(int* p) {
+        retorne 0;
+    }
+}
+
+estatico Ponteiro* ponteiro_principal;
+
+nulo ponteiro_def(Ponteiro* p) {
+    ponteiro_principal = p;
+}
+
+Ponteiro* ponteiro_procurar() {
+    retorne ponteiro_principal;
+}
+
+int ponteiro_ler(int* p) {
+    se(ponteiro_principal == nulo) {
+        retorne 0;
+    }
+    retorne ponteiro_principal.ler(p);
+}

@@ -1,0 +1,193 @@
+// sistema/programas/area.fpb
+// área de trabalho: clique nos botões, ou "t" troca o tema e "s" sai
+#incluir "~impressao.fpb"
+#incluir "../biblis/grafico.fpb"
+
+estatico int escuro = 1;
+estatico int janela_aberta = 1;
+estatico int menu_aberto = 0;
+estatico longo teclado;
+estatico int teclado_visivel = 0;
+// altura livre, acima do teclado
+estatico int alt_util;
+estatico int cursor_x = 0;
+estatico int cursor_y = 0;
+estatico int cursor_na_tela = 0;
+// pixels debaixo do cursor
+estatico int[144] fundo_cursor;
+
+nulo cursor_mostrar(int x, int y) {
+    cursor_x = x;
+    cursor_y = y;
+    cursor_na_tela = 1;
+    int* quadro = (int*)graf_endereco;
+    por(int j = 0; j < 12; j++) {
+        por(int i = 0; i < 12; i++) {
+            se(x + i < graf_largura && y + j < graf_altura) {
+                fundo_cursor[j * 12 + i] = quadro[(y + j) * graf_passo + x + i];
+            }
+        }
+    }
+    graf_retangulo(x, y, 12, 12, (int)0xFF000000L);
+    graf_retangulo(x + 2, y + 2, 8, 8, (int)0xFFFFFFFFL);
+}
+
+nulo cursor_esconder() {
+    // evita restaurar pixels antigos por cima do teclado
+    se(cursor_na_tela == 0) {
+        retorne;
+    }
+    cursor_na_tela = 0;
+    int* quadro = (int*)graf_endereco;
+    por(int j = 0; j < 12; j++) {
+        por(int i = 0; i < 12; i++) {
+            se(cursor_x + i < graf_largura && cursor_y + j < graf_altura) {
+                quadro[(cursor_y + j) * graf_passo + cursor_x + i] = fundo_cursor[j * 12 + i];
+            }
+        }
+    }
+}
+
+nulo mostrar_teclado(int v) {
+    longo[4] arg = { 0, 0, 0, 0 };
+    arg[0] = v;
+    longo tem = -1;
+    se(teclado >= 0) {
+        // 0x4B01 = CTL_TECLADO_MOSTRAR
+        tem = #chamada_sistema 26, teclado, 0x4B01, arg;
+    }
+    teclado_visivel = v;
+    alt_util = graf_altura;
+    se(v == 1 && tem == 1) {
+        alt_util = graf_altura - 4 * (graf_altura / 10);
+    }
+}
+
+nulo desenhar() {
+    graf_retangulo(0, 0, graf_largura, alt_util, cor_fundo);
+    int barra = alt_util - 40;
+    se(janela_aberta == 1) {
+        int x = graf_largura / 4;
+        int y = alt_util / 4;
+        graf_janela("Bem-vindo", x, y, graf_largura / 2, alt_util / 2);
+        graf_texto("T: trocar o tema", x + 24, y + 60, 2, cor_texto);
+        graf_texto("S: sair", x + 24, y + 90, 2, cor_texto);
+    }
+    graf_retangulo(0, barra, graf_largura, 40, cor_titulo);
+    graf_retangulo(4, barra + 4, 96, 32, (int)0xFF2E7D32L);
+    graf_texto("Neon", 20, barra + 12, 2, (int)0xFFFFFFFFL);
+    graf_retangulo(108, barra + 4, 144, 32, cor_janela);
+    graf_texto("Teclado", 124, barra + 12, 2, cor_texto);
+    se(menu_aberto == 1) {
+        graf_retangulo(0, barra - 120, 240, 120, cor_borda);
+        graf_retangulo(3, barra - 117, 234, 114, cor_janela);
+        graf_texto("Janela", 16, barra - 104, 2, cor_texto);
+        graf_texto("Trocar tema", 16, barra - 68, 2, cor_texto);
+        graf_texto("Sair", 16, barra - 32, 2, cor_texto);
+    }
+}
+
+nulo redesenhar() {
+    cursor_esconder();
+    desenhar();
+    cursor_mostrar(cursor_x, cursor_y);
+    graf_atualizar();
+}
+
+nulo trocar_tema() {
+    escuro = 1 - escuro;
+    graf_def_tema(escuro);
+}
+
+// 1 se é pra sair
+int clicar(int x, int y) {
+    int barra = alt_util - 40;
+    se(menu_aberto == 1) {
+        menu_aberto = 0;
+        se(x < 240 && y >= barra - 120 && y < barra) {
+            int item = (y - (barra - 120)) / 40;
+            se(item == 0) {
+                janela_aberta = 1;
+            } senao se(item == 1) {
+                trocar_tema();
+            } senao {
+                retorne 1;
+            }
+        }
+    } senao se(x >= 108 && x < 252 && y >= barra && y < alt_util) {
+        cursor_esconder();
+        mostrar_teclado(1 - teclado_visivel);
+    } senao se(x >= 4 && x < 100 && y >= barra && y < alt_util) {
+        menu_aberto = 1;
+    } senao se(janela_aberta == 1) {
+        // botão de fechar, no canto da janela
+        int bx = graf_largura / 4 + graf_largura / 2 - 33;
+        int by = alt_util / 4 + 7;
+        se(x >= bx && x < bx + 24 && y >= by && y < by + 24) {
+            janela_aberta = 0;
+        }
+    }
+    retorne 0;
+}
+
+nulo inicio() {
+    se(graf_iniciar() != 0) {
+        escrever("[area]: não foi possível abrir a tela\n");
+        retorne;
+    }
+    longo ponteiro = #chamada_sistema 6, -100, "/disp/ponteiro", 2;
+    longo[4] estado = { 0, 0, 0, 0 };
+    longo[4] nada = { 0, 0, 0, 0 };
+    longo[2] espera = { 0, 20000000 };
+    int apertado = 0;
+    int sair_agora = 0;
+    teclado = #chamada_sistema 6, -100, "/disp/teclado", 2;
+    mostrar_teclado(0);
+    redesenhar();
+    enquanto(sair_agora == 0) {
+        // 0x4301 = CTL_CONSOLE_PRONTO, só lê se houver tecla
+        longo tem_tecla = #chamada_sistema 26, 0, 0x4301, nada;
+        se(tem_tecla == 1) {
+            int c = ler_car();
+            se(c == 's' || c == 'S') {
+                sair_agora = 1;
+            }
+            se(c == 't' || c == 'T') {
+                trocar_tema();
+                redesenhar();
+            }
+        }
+        // 0x5001 = CTL_PONTEIRO_OBTER
+        se(ponteiro >= 0) {
+            longo erro = #chamada_sistema 26, ponteiro, 0x5001, estado;
+            se(erro == 0) {
+                int x = (int)estado[0];
+                int y = (int)estado[1];
+                int agora = (int)estado[2];
+                se(x != cursor_x || y != cursor_y) {
+                    int ax = cursor_x;
+                    int ay = cursor_y;
+                    cursor_esconder();
+                    cursor_mostrar(x, y);
+                    graf_atualizar_area(ax, ay, 12, 12);
+                    graf_atualizar_area(x, y, 12, 12);
+                }
+                se(agora == 1 && apertado == 0) {
+                    sair_agora = clicar(x, y);
+                    redesenhar();
+                }
+                apertado = agora;
+            }
+        }
+        #chamada_sistema 14, espera, 0;
+    }
+    se(ponteiro >= 0) {
+        #chamada_sistema 7, ponteiro;
+    }
+    graf_fechar();
+    // depois de limpar a tela, pra não apagar o teclado
+    mostrar_teclado(1);
+    se(teclado >= 0) {
+        #chamada_sistema 7, teclado;
+    }
+}

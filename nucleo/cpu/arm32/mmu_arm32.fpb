@@ -15,6 +15,8 @@ estatico longo[512] tabela_l1;
 estatico longo[512] tabela_l2;
 @alinhado(4096)
 estatico longo[512] tabela_disp;
+// a MMU usa sempre tabela_l1 e tabela_l2. Aqui ficam os valores só do núcleo
+estatico longo[512] tabela_base;
 
 // entrada da primeira tabela(1 GB cada) onde fica a RAM
 #macro RAM_GB (RAM_INICIO >> 30) #macrofim
@@ -72,6 +74,9 @@ nulo mmu_config() {
             tabela_l2[i] = ender | 0x709L;
         }
     }
+    por(int i = 0; i < 512; i++) {
+        tabela_base[i] = tabela_l2[i];
+    }
     #escrever_reg<"p15, 0, r0, c10, c2, 0", 0xFF4400L>;
     #escrever_reg<"p15, 0, r0, c10, c2, 1", 0L>;
     // TTBCR: formato longo(bit 31), tabelas com cache(IRGN0, ORGN0, SH0), TTBR0 cobre os 4 GB
@@ -118,6 +123,7 @@ nulo mmu_sem_cache(longo endereco, longo tam) {
     longo fim = (endereco + tam - 1 - RAM_INICIO) >> 21;
     enquanto(i <= fim && i < 512) {
         tabela_l2[i] = (tabela_l2[i] - (tabela_l2[i] & 0x1CL)) | 0x4L;
+        tabela_base[i] = tabela_l2[i];
         i = i + 1;
     }
     mmu_trocar_tabela((longo)tabela_l1);
@@ -136,7 +142,7 @@ longo mmu_espaco_criar() {
     longo* t2 = (longo*)l2;
     por(int j = 0; j < 512; j++) {
         t1[j] = tabela_l1[j];
-        t2[j] = tabela_l2[j];
+        t2[j] = tabela_base[j];
     }
     t1[RAM_GB] = para_fisico(l2) | 3L;
     retorne l1;
@@ -192,36 +198,35 @@ nulo mmu_espaco_destruir(longo espaco) {
     paginas_liberar(espaco);
 }
 
-// diagnóstico: compara o espaço com as tabelas do núcleo
-nulo mmu_espaco_conferir(longo espaco) {
-    longo* t1 = (longo*)espaco;
-    longo* t2 = mmu_espaco_l2(espaco);
-    int dif1 = 0;
-    int dif2 = 0;
+// escreve uma entrada da tabela em uso e leva da cache até a RAM
+nulo mmu_gravar_entrada(int i, longo valor) {
+    tabela_l2[i] = valor;
+    #escrever_reg<"p15, 0, r0, c7, c10, 1", (longo)tabela_l2 + (longo)i * 8>;
+    #instrucao<BARREIRA_DADOS>;
+}
+
+// copia para a tabela em uso só o que muda: invalida, limpa a TLB e grava o novo
+nulo mmu_aplicar(longo* origem) {
     por(int i = 0; i < 512; i++) {
-        se(t1[i] != tabela_l1[i]) {
-            dif1++;
-        }
-        se(t2[i] != tabela_l2[i]) {
-            dif2++;
+        se(tabela_l2[i] != origem[i]) {
+            mmu_gravar_entrada(i, 0);
+            #instrucao<LIMPAR_TLB>;
+            #instrucao<BARREIRA_DADOS>;
+            #instrucao<BARREIRA_INST>;
+            mmu_gravar_entrada(i, origem[i]);
+            #instrucao<BARREIRA_INST>;
         }
     }
-    escrever_tex("[mmu]: espaço 0x");
-    escrever_hex(espaco);
-    escrever_tex(" L2 0x");
-    escrever_hex((longo)t2);
-    escrever_tex(" diferenças ");
-    escrever_decimal(dif1);
-    escrever_tex(" e ");
-    escrever_decimal(dif2);
-    escrever_tex("\n");
+    #instrucao<LIMPAR_ICACHE>;
+    #instrucao<BARREIRA_DADOS>;
+    #instrucao<BARREIRA_INST>;
 }
 
 nulo mmu_espaco_usar(longo espaco) {
-    mmu_trocar_tabela(espaco);
+    mmu_aplicar(mmu_espaco_l2(espaco));
 }
 
 // volta para as tabelas só do núcleo
 nulo mmu_usar_nucleo() {
-    mmu_trocar_tabela((longo)tabela_l1);
+    mmu_aplicar((longo*)tabela_base);
 }

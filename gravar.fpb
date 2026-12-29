@@ -1,16 +1,16 @@
 // gravar.fpb
-// grava no cartão: ~/neon/allwinner.bin no setor 16, neon.dtb no 100, kernel.bin no 512 e depois modulos.tar e programas.tar. Zera o setor 62. A saída vai para ~/neon/gravar.log
+// grava no cartão: ~/neon/allwinner.bin no setor 16, neon.dtb no 100, kernel.bin no 512 e depois modulos.tar e programas.tar. Zera o setor 90. A saída vai para ~/neon/gravar.log
 #incluir "cartao.fpb"
 
-// 46 setores: o SPL não pode chegar no setor 62
-estatico byte[23552] spl;
-estatico byte[23552] lido;
+// 64 setores: o SPL não pode chegar no setor 90
+estatico byte[32768] spl;
+estatico byte[32768] lido;
 estatico byte[512] mbr;
 estatico byte[512] zeros;
 estatico byte[4096] arvore;
 estatico byte[1048576] nucleo;
 estatico byte[524288] conferido;
-estatico byte[65536] modulos;
+estatico byte[262144] modulos;
 estatico byte[2097152] programas;
 
 // bytes lidos, ou 0 se não existe, está vazio ou não cabe
@@ -49,7 +49,7 @@ car* executar(car* fd) {
     se(f == 0) {
         retorne "sem allwinner.bin";
     }
-    longo n = fread(spl, 1L, 23552L, f);
+    longo n = fread(spl, 1L, 32768L, f);
     byte[1] sobra;
     longo resto = fread(sobra, 1L, 1L, f);
     fclose(f);
@@ -73,7 +73,7 @@ car* executar(car* fd) {
         retorne "sem kernel.bin ou grande demais";
     }
 
-    longo n_modulos = carregar_arquivo("/data/data/com.termux/files/home/neon/modulos.tar", modulos, 65536L);
+    longo n_modulos = carregar_arquivo("/data/data/com.termux/files/home/neon/modulos.tar", modulos, 262144L);
     se(n_modulos == 0) {
         retorne "sem modulos.tar ou grande demais";
     }
@@ -118,8 +118,8 @@ car* executar(car* fd) {
     se(setores(0x2A, 16L, q, spl) != 0) {
         retorne "gravacao";
     }
-    se(setores(0x2A, 62L, 1, zeros) != 0) {
-        retorne "zerar o setor 62";
+    se(setores(0x2A, 90L, 1, zeros) != 0) {
+        retorne "zerar o setor 90";
     }
     se(setores(0x28, 16L, q, lido) != 0) {
         retorne "conferencia";

@@ -46,7 +46,42 @@ int ram_testar(longo tam) {
     retorne 0;
 }
 
-// 0 = ok, 2 = iniciar o cartão, 3 = ler a árvore, 4 = árvore inválida, 5 = cabeçalho do kernel, 6 = leitura do kernel
+// o tar dos módulos vem depois do kernel no cartão, e vai pra primeira página depois dele na RAM.
+// lê até o bloco que não é um cabeçalho, que o kernel usa como fim. 0 = ok
+int carregar_modulos(int alta, int tam_nucleo) {
+    longo setor = NUCLEO_SETOR + (tam_nucleo + 511) / 512;
+    longo destino = (NUCLEO_DESTINO + tam_nucleo + 4095) & -4096L;
+    int total = 0;
+    // no máximo 256 KB, o mesmo limite do gravar.fpb
+    enquanto(total < 512) {
+        se(sd_ler_setores(alta, setor + total, 1, destino + total * 512) != 0) {
+            retorne 1;
+        }
+        car* cab = (car*)(destino + total * 512);
+        total++;
+        se(cab[0] == 0 || cab[257] != 'u') {
+            retorne 0;
+        }
+        // tamanho em octal
+        int tam = 0;
+        por(int i = 124; i < 135; i++) {
+            se(cab[i] >= '0' && cab[i] <= '7') {
+                tam = tam * 8 + (cab[i] - '0');
+            }
+        }
+        int setores_arquivo = (tam + 511) / 512;
+        se(total + setores_arquivo >= 512) {
+            retorne 1;
+        }
+        se(sd_ler_setores(alta, setor + total, setores_arquivo, destino + total * 512) != 0) {
+            retorne 1;
+        }
+        total = total + setores_arquivo;
+    }
+    retorne 1;
+}
+
+// 0 = ok, 2 = iniciar o cartão, 3 = ler a árvore, 4 = árvore inválida, 5 = cabeçalho do kernel, 6 = leitura do kernel, 7 = leitura dos módulos
 // fica em 400 kHz: leva alguns segundos
 int carregar_do_cartao() {
     int alta = sd_abrir();
@@ -72,6 +107,9 @@ int carregar_do_cartao() {
     }
     se(sd_ler_setores(alta, NUCLEO_SETOR, (tam + 511) / 512, NUCLEO_DESTINO) != 0) {
         retorne 6;
+    }
+    se(carregar_modulos(alta, tam) != 0) {
+        retorne 7;
     }
     retorne 0;
 }
@@ -105,7 +143,7 @@ nulo inicio() {
     a33_relogios();
     resultado[0] = 2;
     sd_anotar(resultado);
-    longo tam = ram_iniciar(456L, 15291L);
+    longo tam = ram_iniciar(360L, 15291L);
     resultado[2] = (int)(tam >> 20);
     resultado[0] = 3;
     sd_anotar(resultado);

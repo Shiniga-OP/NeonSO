@@ -18,7 +18,7 @@ BASE_KERNEL=$(call somar,0x200020)
 # os programas rodam em 0x46000000, com o mesmo cabeçalho NE
 BASE_PROGRAMA=$(call somar,0x6000020)
 # programas que vão para o disco, um arquivo programas/nome.fpb cada
-PROGRAMAS=nc ola argumentos retangulo
+PROGRAMAS=nc ola argumentos retangulo area
 
 # NE versão 2, só em ARM64. Bibliotecas em sistema/biblis/nome.fpb, programas em sistema/programas/nome.fpb
 # exemplo: BIBLIS_NE=estrela, PROGRAMAS_NE=prog e LIGAR_prog=estrela
@@ -28,8 +28,10 @@ FPB_AS=fpb-as
 FPB_LD=fpb-ld
 # módulos do kernel em nucleo/drivers/virtio/nome.fpb, só em ARM64
 ifeq ($(filter qemu32,$(MAKECMDGOALS)),)
-MODULOS=teclado_virtio.ne video_virtio.ne
+MODULOS_VIRTIO=teclado_virtio.ne video_virtio.ne ponteiro_virtio.ne
+MODULOS_SUNXI=toque_sunxi.ne
 endif
+MODULOS=$(MODULOS_VIRTIO) $(MODULOS_SUNXI)
 NE=$(BIBLIS_NE:%=%.ne) $(PROGRAMAS_NE:%=%.ne)
 
 include $(wildcard boot/familias/*/familia.mk)
@@ -93,7 +95,11 @@ a=$(2).asm; test -f $$a || a=$(1:.fpb=.asm); $(FPB_AS) $$a -s $(2).o
 rm -f $(2).tmp
 endef
 
-$(MODULOS): %.ne: nucleo/drivers/virtio/%.fpb $(FONTES)
+$(MODULOS_VIRTIO): %.ne: nucleo/drivers/virtio/%.fpb $(FONTES)
+	$(call montar,$<,$*)
+	$(FPB_LD) -ne -so $*.o -s $@
+
+$(MODULOS_SUNXI): %.ne: nucleo/drivers/allwinner/%.fpb $(FONTES)
 	$(call montar,$<,$*)
 	$(FPB_LD) -ne -so $*.o -s $@
 
@@ -140,7 +146,7 @@ limpar:
 		$(PROGRAMAS:%=%.elf) $(PROGRAMAS:%=%.corpo) $(PROGRAMAS:%=%.bin) \
 		$(NE) $(BIBLIS_NE:%=%.o) $(PROGRAMAS_NE:%=%.o) $(BIBLIS_NE:%=%.asm) $(PROGRAMAS_NE:%=%.asm) \
 		programas.tar modulos.tar disco.img alto.dtb \
-		$(MODULOS) $(MODULOS:.ne=.o) $(MODULOS:.ne=.asm) $(MODULOS:%.ne=nucleo/drivers/virtio/%.asm)
+		$(MODULOS) $(MODULOS:.ne=.o) $(MODULOS:.ne=.asm) $(MODULOS_VIRTIO:%.ne=nucleo/drivers/virtio/%.asm) $(MODULOS_SUNXI:%.ne=nucleo/drivers/allwinner/%.asm)
 	rm -rf raiz
 
 QEMU_COMUM= \
@@ -152,6 +158,7 @@ QEMU_COMUM= \
 	-device virtio-blk-device,drive=hd0 \
 	-device virtio-gpu-device,xres=1920,yres=1200 \
 	-device virtio-keyboard-device \
+	-device virtio-tablet-device \
 	-global virtio-mmio.force-legacy=false \
 	-serial stdio \
 	-d guest_errors -D debug.log
@@ -169,6 +176,7 @@ qemu32: disco.img
 		-device virtio-blk-device,drive=hd0 \
 		-device virtio-gpu-device,xres=1920,yres=1200 \
 		-device virtio-keyboard-device \
+		-device virtio-tablet-device \
 		-global virtio-mmio.force-legacy=false \
 		-serial stdio \
 		-d guest_errors -D debug32.log \

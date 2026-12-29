@@ -1,5 +1,5 @@
 // boot/familias/allwinner/sd.fpb
-// microSD no MMC0, 1 bit, sem DMA: grava o resultado no setor 62 e lê o kernel
+// microSD no MMC0, 1 bit, sem DMA: grava o resultado no setor 90 e lê o kernel
 #incluir "../../carregador/operacoes.fpb"
 
 #macro SD 0x01C0F000L #macrofim
@@ -190,5 +190,5 @@ nulo sd_anotar(int* resultado, int* energia = nulo) {
             bloco[i + 5] = energia[i];
         }
     }
-    sd_gravar_setor(62L, bloco);
+    sd_gravar_setor(90L, bloco);
 }

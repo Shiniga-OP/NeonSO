@@ -1,5 +1,5 @@
 // ler.fpb
-// lê o resultado do SPL no setor 62 do cartão e apaga. A saída vai para ~/neon/ler.log
+// lê o resultado do SPL no setor 90 do cartão e apaga. A saída vai para ~/neon/ler.log
 #incluir "cartao.fpb"
 
 estatico byte[512] dados;
@@ -18,11 +18,11 @@ car* executar(car* fd) {
     se(erro != nulo) {
         retorne erro;
     }
-    se(setores(0x28, 62L, 1, dados) != 0) {
+    se(setores(0x28, 90L, 1, dados) != 0) {
         retorne "leitura";
     }
     se(palavra(0) != 0x53504C31L) {
-        retorne "sem resultado no setor 62";
+        retorne "sem resultado no setor 90";
     }
     dizer("etapa ");
     dizer_decimal(palavra(1));
@@ -44,7 +44,7 @@ car* executar(car* fd) {
     por(int i = 0; i < 512; i++) {
         dados[i] = 0;
     }
-    se(setores(0x2A, 62L, 1, dados) != 0) {
+    se(setores(0x2A, 90L, 1, dados) != 0) {
         retorne "apagar";
     }
     retorne nulo;

@@ -6,6 +6,7 @@
 // GICv2 e temporizador genérico são os mesmos do ARM64
 #incluir "../arm64/gic_v2.fpb"
 #incluir "temporizador_arm32.fpb"
+#incluir "erro_grave_arm32.fpb"
 #incluir "mmu_arm32.fpb"
 #incluir "../../chamadas/chamadas.fpb"
 #incluir "../../chamadas/chamadas_usuario.fpb"
@@ -13,22 +14,6 @@
 
 @alinhado(32)
 estatico int[8] vetores;
-
-// tela de erro grave. Trava o sistema
-nulo fatal(car* tipo, longo* quadro) {
-    escrever_tex("\n!! ERRO GRAVE NO SISTEMA !!\nTipo: ");
-    escrever_tex(tipo);
-    escrever_tex("\nInstrução: 0x");
-    escrever_hex(cpu_pc(quadro));
-    escrever_tex("\nEstado: 0x");
-    escrever_hex(cpu_estado(quadro));
-    escrever_tex("\nFalha de dados: 0x");
-    escrever_hex(cpu_falha_classe());
-    escrever_tex(", endereço 0x");
-    escrever_hex(cpu_falha_endereco());
-    escrever_tex("\nSistema travado\n");
-    cpu_parar();
-}
 
 // falha do programa derruba só ele. Do núcleo, trava
 nulo excecao_falha(car* tipo, longo* quadro) {

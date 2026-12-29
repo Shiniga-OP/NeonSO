@@ -1,0 +1,61 @@
+// nucleo/cpu/arm32/erro_grave_arm32.fpb
+// tela de erro grave: tipo, causa e registradores. Trava o sistema
+#incluir "../cpu.fpb"
+#incluir "../../drivers/terminal.fpb"
+
+// 1 = já está na tela de erro
+estatico int erro_grave_ativo;
+
+// nome do estado de falha do formato longo(LPAE)
+nulo escrever_falha(longo estado) {
+    longo tipo = estado & 0x3C;
+    se(tipo == 0x04) {
+        escrever_tex("endereço sem mapeamento");
+    } senao se(tipo == 0x08) {
+        escrever_tex("marca de acesso");
+    } senao se(tipo == 0x0C) {
+        escrever_tex("sem permissão");
+    } senao se(estado == 0x10) {
+        escrever_tex("abort externo");
+    } senao se((estado & 0x3C) == 0x14) {
+        escrever_tex("abort externo na tabela");
+    } senao se(estado == 0x21) {
+        escrever_tex("desalinhado");
+    } senao se(estado == 0x30) {
+        escrever_tex("conflito na TLB");
+    } senao {
+        escrever_tex("outra");
+    }
+}
+
+nulo erro_grave_linha(car* nome, longo valor) {
+    escrever_tex(nome);
+    escrever_hex(valor);
+    escrever_tex("\n");
+}
+
+nulo fatal(car* tipo, longo* quadro) {
+    // falha dentro da própria tela de erro: só para
+    se(erro_grave_ativo == 1) {
+        cpu_parar();
+    }
+    erro_grave_ativo = 1;
+    longo dfsr = #ler_reg<"p15, 0, r0, c5, c0, 0">;
+    longo ifsr = #ler_reg<"p15, 0, r0, c5, c0, 1">;
+    escrever_tex("\n!! ERRO GRAVE NO SISTEMA !!\nTipo: ");
+    escrever_tex(tipo);
+    escrever_tex("\nDados: ");
+    escrever_falha(dfsr & 0x3F);
+    escrever_tex((dfsr & 0x800) != 0 ? " (escrita)\n" : " (leitura)\n");
+    erro_grave_linha("DFSR: 0x", dfsr);
+    erro_grave_linha("DFAR: 0x", #ler_reg<"p15, 0, r0, c6, c0, 0">);
+    escrever_tex("Busca: ");
+    escrever_falha(ifsr & 0x3F);
+    escrever_tex("\n");
+    erro_grave_linha("IFSR: 0x", ifsr);
+    erro_grave_linha("IFAR: 0x", #ler_reg<"p15, 0, r0, c6, c0, 2">);
+    erro_grave_linha("Instrução: 0x", cpu_pc(quadro));
+    erro_grave_linha("Estado: 0x", cpu_estado(quadro));
+    escrever_tex("Sistema travado\n");
+    cpu_parar();
+}

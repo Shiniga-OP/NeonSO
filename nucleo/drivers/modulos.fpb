@@ -10,7 +10,16 @@
 #incluir "controlador.fpb"
 #incluir "teclado.fpb"
 #incluir "video.fpb"
+#incluir "ponteiro.fpb"
 #incluir "virtio/virtio.fpb"
+#incluir "dtb.fpb"
+#incluir "i2c.fpb"
+#incluir "allwinner/disco_sunxi.fpb"
+#incluir "../../sistema/tela/texto.fpb"
+
+longo sunxi_ccu_obter() {
+    retorne sunxi_ccu;
+}
 
 #macro SIMBOLO(f)
     se(texcomp(nome, __TEXTO(f)) == 1) {
@@ -42,6 +51,15 @@ longo modulo_simbolo(car* nome) {
     SIMBOLO(video_bytes_linha)
     SIMBOLO(video_def_tamanho)
     SIMBOLO(video_def_quadro)
+    SIMBOLO(i2c_procurar)
+    SIMBOLO(sunxi_ccu_obter)
+    SIMBOLO(dtb_valor)
+    SIMBOLO(cpu_contador)
+    SIMBOLO(cpu_frequencia)
+    SIMBOLO(att_area)
+    SIMBOLO(con_reservar)
+    SIMBOLO(ponteiro_def)
+    SIMBOLO(ponteiro_procurar)
     retorne 0;
 }
 
@@ -77,7 +95,7 @@ longo modulo_ligar(int* h, car* entrada) {
         longo onde = ne2_ler32(rel);
         longo simbolo = ne2_ler32(rel + 4);
         longo valor = ne2_ler32(rel + 8) | (ne2_ler32(rel + 12) << 32);
-        se(onde + 8 > h[9] || simbolo > h[13]) {
+        se(onde + ne2_largura() > h[9] || simbolo > h[13]) {
             paginas_liberar(bloco);
             retorne ERRO_ARG_INVALIDO;
         }

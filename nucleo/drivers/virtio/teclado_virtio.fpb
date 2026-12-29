@@ -38,6 +38,7 @@ longo paginas_alocar(int ordem);
 #classe Teclado {
     int iniciar();
     int ler_evento();
+    int mostrar(int visivel);
 }
 
 #classe TecladoVirtio herda Teclado {
@@ -130,12 +131,25 @@ longo paginas_alocar(int ordem);
         }
         retorne -1;
     }
+
+    @sobrepor
+    int mostrar(int visivel) {
+        retorne 0;
+    }
 }
 
 #classe ControladorTecladoVirtio herda Controlador {
     @sobrepor
     int serve(Dispositivo* d) {
-        retorne virtio_serve(d, 18);
+        se(virtio_serve(d, 18) == 0) {
+            retorne 0;
+        }
+        // com eixos absolutos é a mesa, não o teclado
+        byte* c = (byte*)(d.base + 0x100);
+        c[0] = (byte)0x11;
+        c[1] = (byte)3;
+        #instrucao<BARREIRA_DADOS>;
+        retorne (c[2] == 0) ? 1 : 0;
     }
 
     @sobrepor

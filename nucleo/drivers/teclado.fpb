@@ -15,6 +15,11 @@
     int ler_evento() {
         retorne -1;
     }
+
+    // mostra(1) ou esconde(0) o teclado na tela. 1 se existe um
+    int mostrar(int visivel) {
+        retorne 0;
+    }
 }
 
 // o @sobrepor daqui dá tabela de métodos à Teclado: sem ela o módulo não é chamado
@@ -27,6 +32,11 @@
     @sobrepor
     int ler_evento() {
         retorne -1;
+    }
+
+    @sobrepor
+    int mostrar(int visivel) {
+        retorne 0;
     }
 }
 
@@ -47,6 +57,13 @@ int teclado_iniciar() {
         retorne 1;
     }
     retorne teclado_principal.iniciar();
+}
+
+int teclado_mostrar(int visivel) {
+    se(teclado_principal == nulo) {
+        retorne 0;
+    }
+    retorne teclado_principal.mostrar(visivel);
 }
 
 // próximo evento de tecla sem tradução, ou -1. Não bloqueia

@@ -5,6 +5,8 @@
 #incluir "../../plataforma.fpb"
 #incluir "../drivers/terminal.fpb"
 #incluir "../drivers/video.fpb"
+#incluir "../drivers/ponteiro.fpb"
+#incluir "../drivers/teclado.fpb"
 #incluir "../cpu/supervisor.fpb"
 #incluir "../entrada/entrada_nucleo.fpb"
 #incluir "../../sistema/tela/texto.fpb"
@@ -16,6 +18,14 @@ estatico final int DESCRITORES_MAX = 16;
 estatico final longo CTL_VIDEO_ATUALIZAR = 0x4E01;
 // comando de /disp/video: grava em arg 3 longos(largura, altura, bytes por linha)
 estatico final longo CTL_VIDEO_OBTER_TAM = 0x4E02;
+
+// comando de /disp/console: 1 se há o que ler
+estatico final longo CTL_CONSOLE_PRONTO = 0x4301;
+// comando de /disp/ponteiro: grava em arg 3 longos(x, y, apertado)
+estatico final longo CTL_PONTEIRO_OBTER = 0x5001;
+
+// comando de /disp/teclado: arg aponta para 4 longos(visível, 0, 0, 0)
+estatico final longo CTL_TECLADO_MOSTRAR = 0x4B01;
 
 // descritor 1 e 2: UART e tela. A tela é atualizada uma vez só no fim
 longo console_escrever(longo buf, longo tam) {
@@ -85,6 +95,14 @@ longo console_escrever(longo buf, longo tam) {
     }
 
     @sobrepor
+    longo controlar(longo cmd, longo arg) {
+        se(cmd != CTL_CONSOLE_PRONTO) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        retorne entrada_disponivel();
+    }
+
+    @sobrepor
     int pronto(int escrita) {
         se(escrita == 1) {
             retorne 1;
@@ -125,6 +143,21 @@ longo console_escrever(longo buf, longo tam) {
             retorne 1;
         }
         retorne evento_disponivel();
+    }
+
+    @sobrepor
+    longo controlar(longo cmd, longo arg) {
+        se(cmd != CTL_TECLADO_MOSTRAR || arg == 0) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        longo* v = (longo*)arg;
+        retorne teclado_mostrar((v[0] == 0) ? 0 : 1);
+    }
+
+    // se o programa fechar ou cair, o teclado volta
+    @sobrepor
+    nulo liberar() {
+        teclado_mostrar(1);
     }
 }
 
@@ -168,6 +201,24 @@ longo console_escrever(longo buf, longo tam) {
         se(att_area((int)x, (int)y, (int)l, (int)a) != 0) {
             retorne ERRO_IO;
         }
+        retorne 0;
+    }
+}
+
+#classe DispPonteiro herda Disp {
+    @sobrepor
+    longo controlar(longo cmd, longo arg) {
+        se(cmd != CTL_PONTEIRO_OBTER || arg == 0) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        int[3] p;
+        se(ponteiro_ler(p) == 0) {
+            retorne ERRO_NAO_EXISTE;
+        }
+        longo* r = (longo*)arg;
+        r[0] = p[0];
+        r[1] = p[1];
+        r[2] = p[2];
         retorne 0;
     }
 }
@@ -245,6 +296,8 @@ longo disp_abrir(longo* tab, car* nome) {
         d = novo DispVideo;
     } senao se(texcomp(nome, "/disp/teclado") == 1) {
         d = novo DispTeclado;
+    } senao se(texcomp(nome, "/disp/ponteiro") == 1) {
+        d = novo DispPonteiro;
     } senao {
         retorne ERRO_NAO_EXISTE;
     }
