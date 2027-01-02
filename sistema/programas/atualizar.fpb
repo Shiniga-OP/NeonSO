@@ -1,0 +1,76 @@
+// sistema/programas/atualizar.fpb
+// instala a imagem que está na área de atualização
+#incluir "~impressao.fpb"
+#incluir "../../plataforma.fpb"
+#incluir "../biblis/sistema.fpb"
+#incluir "../../boot/carregador/crc32.fpb"
+
+estatico byte[512] cab;
+estatico byte[512] buf;
+
+longo parte(longo falta) {
+    se(falta > 512) {
+        retorne 512;
+    }
+    retorne falta;
+}
+
+// confere a imagem e grava. 0 = ok
+int atualizar() {
+    se(atualizacao_ler(0, cab) != 0) {
+        retorne 1;
+    }
+    int* h = (int*)cab;
+    longo total = h[6];
+    se(h[0] != 0x0100454E || total < 512 || total > ESPACO_SETORES * 512L) {
+        retorne 1;
+    }
+    longo esperado = ((longo)h[5]) & 0xFFFFFFFFL;
+    int seq = (int)atualizacao_sequencia() + 1;
+    // duas contas: a da imagem e a do que será gravado, com a sequência nova
+    h[5] = 0;
+    longo crc_imagem = crc32(0, cab, 512);
+    h[7] = seq;
+    longo crc_novo = crc32(0, cab, 512);
+    longo falta = total - 512;
+    longo setor = 1;
+    enquanto(falta > 0) {
+        longo n = parte(falta);
+        se(atualizacao_ler(setor, buf) != 0) {
+            retorne 1;
+        }
+        crc_imagem = crc32(crc_imagem, buf, n);
+        crc_novo = crc32(crc_novo, buf, n);
+        falta = falta - n;
+        setor++;
+    }
+    se(crc_imagem != esperado) {
+        retorne 1;
+    }
+    // invalida o espaço antes. O cabeçalho de verdade vai por último
+    por(int i = 0; i < 512; i++) {
+        buf[i] = 0;
+    }
+    se(atualizacao_gravar(0, buf) != 0) {
+        retorne 1;
+    }
+    longo setores = (total + 511) >> 9;
+    por(longo s = 1; s < setores; s++) {
+        se(atualizacao_ler(s, buf) != 0 || atualizacao_gravar(s, buf) != 0) {
+            retorne 1;
+        }
+    }
+    h[5] = (int)crc_novo;
+    se(atualizacao_gravar(0, cab) != 0) {
+        retorne 1;
+    }
+    retorne 0;
+}
+
+nulo inicio() {
+    se(atualizar() != 0) {
+        escrever("[atualizar]: falhou\n");
+        retorne;
+    }
+    escrever("[atualizar]: pronto, reinicie\n");
+}

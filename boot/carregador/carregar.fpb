@@ -21,8 +21,9 @@ nulo carregar() {
     placa_listar();
     controladores_ligar();
     escrever_tex("[bootloader]: Carregando kernel...\n");
-    se(carregar_kernel() == 0) {
-        carregar_modulos();
+    longo base = carregar_kernel();
+    se(base != 0) {
+        carregar_modulos(base);
         saltar_kernel();
     }
     escrever_tex("[ERRO]: Falha ao carregar kernel\n");

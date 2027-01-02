@@ -1,0 +1,19 @@
+// nucleo/drivers/rsb.fpb
+// interface do barramento RSB. Não conhece o controlador nem o chip
+#classe Rsb {
+    // valor do registrador no chip em "endereco", ou -1
+    int ler(int endereco, int registro) {
+        retorne -1;
+    }
+
+    // 0 = ok
+    int escrever(int endereco, int registro, int valor) {
+        retorne 1;
+    }
+}
+
+estatico Rsb* rsb_principal;
+
+nulo rsb_def(Rsb* r) {
+    rsb_principal = r;
+}

@@ -7,7 +7,7 @@
 #incluir "../memoria/paginas.fpb"
 #incluir "../chamadas/disp.fpb"
 
-estatico final int PROCESSOS_MAX = 8;
+estatico final int PROCESSOS_MAX = 16;
 estatico final longo PRONTO = 1;
 // esperando um objeto de descritor ficar pronto para ler ou escrever
 estatico final longo BLOQUEADO = 2;
@@ -35,7 +35,7 @@ estatico final longo ZUMBI = 5;
     longo* descritores;
 }
 
-estatico longo[8] processos;
+estatico longo[16] processos;
 estatico int atual;
 estatico longo proximo_pid;
 

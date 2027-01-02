@@ -1,8 +1,8 @@
-// boot/familias/allwinner/ram.fpb
+// boot/familias/allwinner/chips/a33/ram.fpb
 // RAM DDR3 do Allwinner A33, adaptado do U-Boot(dram_sun8i_a33.c e dram_helpers.c, GPL-2.0+)
 // detecta tamanho, largura do barramento, filas, linhas e colunas.
 // o relógio e o ZQ são da placa e não dá pra detectar: chegam como parâmetros
-#incluir "../../carregador/operacoes.fpb"
+#incluir "../../../../carregador/operacoes.fpb"
 
 #macro CCM 0x01C20000L #macrofim
 #macro COM 0x01C62000L #macrofim

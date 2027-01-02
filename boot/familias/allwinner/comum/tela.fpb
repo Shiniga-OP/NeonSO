@@ -1,7 +1,7 @@
-// boot/familias/allwinner/tela.fpb
-// tela LCD paralela 800x480 do A33, adaptado do U-Boot(sunxi_display.c, lcdc.c e q8_a33_tablet_800x480, GPL-2.0+)
-// precisa da RAM ligada e da energia(DC1SW e DLDO1) já ligada
-#incluir "../../carregador/operacoes.fpb"
+// boot/familias/allwinner/comum/tela.fpb
+// LCD paralelo, adaptado do U-Boot(sunxi_display.c e lcdc.c, GPL-2.0+)
+// a placa define as macros TELA_* e placa_tela_energia/placa_tela_luz antes de incluir
+#incluir "../../../carregador/operacoes.fpb"
 
 #macro TELA_CCM 0x01C20000L #macrofim
 #macro TELA_PIO 0x01C20800L #macrofim
@@ -9,25 +9,18 @@
 #macro TELA_LCD 0x01C0C000L #macrofim
 // quadro de pixels XRGB8888 na RAM
 #macro TELA_QUADRO 0x41000000L #macrofim
-// voltas do pausar, perto de 90 ms
-#macro TELA_ESPERA 100000 #macrofim
 
 nulo tela_retangulo(int x, int y, int l, int a, int cor) {
     int* quadro = (int*)TELA_QUADRO;
     por(int j = y; j < y + a; j++) {
         por(int i = x; i < x + l; i++) {
-            quadro[j * 800 + i] = cor;
+            quadro[j * TELA_LARGURA + i] = cor;
         }
     }
 }
 
 nulo tela_ligar() {
-    // PH0(brilho), PH6(luz) e PH7(energia da tela) como saída. PH0 é ativo em 0
-    reg_trocar(TELA_PIO + 0xFC, 0xFF00000FL, 0x11000001L);
-    reg_trocar(TELA_PIO + 0x10C, 0xC0L, 0x1L);
-    pausar(TELA_ESPERA);
-    reg_trocar(TELA_PIO + 0x10C, 0L, 0x80L);
-    pausar(TELA_ESPERA);
+    placa_tela_energia();
 
     // motor de exibição: reset, relógio e acesso à RAM
     reg_trocar(TELA_CCM + 0x2C4, 0L, 0x1000L);
@@ -53,9 +46,9 @@ nulo tela_ligar() {
     reg_escrever(TELA_CCM + 0x180, 0x82000003L);
 
     // camada 0: 800x480, 32 bits. O endereço é em bits, a partir do começo da RAM
-    reg_escrever(TELA_BE + 0x808, 0x01DF031FL);
-    reg_escrever(TELA_BE + 0x810, 0x01DF031FL);
-    reg_escrever(TELA_BE + 0x840, 800L * 32);
+    reg_escrever(TELA_BE + 0x808, TELA_TAMANHO);
+    reg_escrever(TELA_BE + 0x810, TELA_TAMANHO);
+    reg_escrever(TELA_BE + 0x840, (longo)TELA_LARGURA * 32);
     reg_escrever(TELA_BE + 0x850, (TELA_QUADRO - 0x40000000L) << 3);
     reg_escrever(TELA_BE + 0x860, 0L);
     reg_escrever(TELA_BE + 0x8A0, 0x900L);
@@ -68,16 +61,16 @@ nulo tela_ligar() {
     reg_trocar(TELA_PIO + 0x78, 0xFFFFL, 0x2222L);
 
     // PLL3 em 198 MHz, dividido por 6 = 33 MHz por pixel
-    reg_escrever(TELA_CCM + 0x10, 0x81004107L);
+    reg_escrever(TELA_CCM + 0x10, TELA_PLL3);
     pausar(100000);
     reg_escrever(TELA_CCM + 0x118, 0x80000000L);
 
     reg_trocar(TELA_LCD, 0x1L, 0L);
-    reg_escrever(TELA_LCD + 0x40, 0x800001E0L);
-    reg_escrever(TELA_LCD + 0x44, 0xF0000006L);
-    reg_escrever(TELA_LCD + 0x48, 0x031F01DFL);
-    reg_escrever(TELA_LCD + 0x4C, 0x041E0057L);
-    reg_escrever(TELA_LCD + 0x50, 0x041A001FL);
+    reg_escrever(TELA_LCD + 0x40, TELA_TCON0);
+    reg_escrever(TELA_LCD + 0x44, TELA_RELOGIO);
+    reg_escrever(TELA_LCD + 0x48, TELA_ATIVO);
+    reg_escrever(TELA_LCD + 0x4C, TELA_H);
+    reg_escrever(TELA_LCD + 0x50, TELA_V);
     reg_escrever(TELA_LCD + 0x54, 0L);
     reg_escrever(TELA_LCD + 0x58, 0L);
     reg_escrever(TELA_LCD + 0x60, 0L);
@@ -99,7 +92,5 @@ nulo tela_ligar() {
     reg_trocar(TELA_BE + 0x800, 0L, 0x2L);
     reg_trocar(TELA_LCD, 0L, 0x80000000L);
 
-    // só acende depois de alguns quadros
-    pausar(TELA_ESPERA);
-    reg_trocar(TELA_PIO + 0x10C, 0x1L, 0x40L);
+    placa_tela_luz();
 }

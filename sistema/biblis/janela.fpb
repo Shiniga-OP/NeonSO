@@ -1,0 +1,83 @@
+// sistema/biblis/janela.fpb
+// janela de um programa: a área cria a memória compartilhada e passa o descritor em argv[1]
+// cabeçalho em ints: 0 largura, 1 altura, 2 quadro desenhado, 3 eventos escritos, 4 eventos lidos, 6 tema
+// a partir do 16, 32 eventos de 4 ints(tipo, x, y, tecla). Os pixels vêm depois do cabeçalho
+#incluir "grafico.fpb"
+#incluir "args.fpb"
+#incluir "sistema.fpb"
+
+#macro JAN_L 320 #macrofim
+#macro JAN_A 200 #macrofim
+#macro JAN_CAB 1024L #macrofim
+#macro EV_CLIQUE 1 #macrofim
+#macro EV_TECLA 2 #macrofim
+#macro EV_TEMA 3 #macrofim
+#macro EV_ARRASTE 4 #macrofim
+
+estatico longo janela_memoria;
+
+// 0 = ok, -1 = o programa não foi aberto pela área
+int janela_iniciar() {
+    se(arg_contar() != 2) {
+        retorne -1;
+    }
+    car* t = arg_obter(1);
+    longo desc = 0;
+    por(int i = 0; t[i] != 0; i++) {
+        desc = desc * 10 + t[i] - '0';
+    }
+    janela_memoria = memoria_mapear(desc, JAN_CAB);
+    se(janela_memoria < 0) {
+        retorne -1;
+    }
+    int* h = (int*)janela_memoria;
+    graf_largura = h[0];
+    graf_altura = h[1];
+    graf_passo = h[0];
+    graf_endereco = janela_memoria + JAN_CAB;
+    graf_def_tema(h[6]);
+    retorne 0;
+}
+
+// avisa a área que o desenho mudou
+nulo janela_atualizar() {
+    int* h = (int*)janela_memoria;
+    h[2] = h[2] + 1;
+}
+
+// copia o próximo evento para "ev"(tipo, x, y, tecla). 0 = não há
+int janela_evento(int* ev) {
+    int* h = (int*)janela_memoria;
+    se(h[4] == h[3]) {
+        retorne 0;
+    }
+    int pos = 16 + (h[4] & 31) * 4;
+    por(int i = 0; i < 4; i++) {
+        ev[i] = h[pos + i];
+    }
+    h[4] = h[4] + 1;
+    se(ev[0] == EV_TEMA) {
+        graf_def_tema(h[6]);
+    }
+    retorne 1;
+}
+
+nulo janela_dormir() {
+    longo[2] espera = { 0, 20000000 };
+    #chamada_sistema 14, espera, 0;
+}
+
+// escreve o número, que não pode ser negativo, em "t"
+nulo numero_tex(longo v, car* t) {
+    car[24] inverso;
+    int n = 0;
+    enquanto(n == 0 || v > 0) {
+        inverso[n] = (car)('0' + v % 10);
+        v = v / 10;
+        n++;
+    }
+    por(int i = 0; i < n; i++) {
+        t[i] = inverso[n - 1 - i];
+    }
+    t[n] = 0;
+}

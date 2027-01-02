@@ -1,0 +1,57 @@
+// nucleo/chamadas/atualizacao.fpb
+// grava no espaço que não foi iniciado
+#incluir "../../plataforma.fpb"
+#incluir "../drivers/disco.fpb"
+
+@alinhado(512)
+estatico byte[512] atl_buf;
+
+// o bootloader deixa o setor iniciado em h[5]. 0 = não sabe
+longo espaco_livre() {
+    int* h = (int*)KERNEL_INICIO;
+    longo a = KERNEL_SETOR;
+    longo b = KERNEL_SETOR + ESPACO_SETORES;
+    se(h[5] == (int)a) {
+        retorne b;
+    }
+    se(h[5] == (int)b) {
+        retorne a;
+    }
+    retorne 0;
+}
+
+longo atualizacao_sequencia() {
+    int* h = (int*)KERNEL_INICIO;
+    retorne h[7];
+}
+
+// "setor" conta a partir do começo do espaço. 0 = ok
+longo atualizacao_gravar(longo setor, byte* origem) {
+    longo base = espaco_livre();
+    Disco* d = disco_procurar();
+    se(base == 0 || d == nulo || setor < 0 || setor >= ESPACO_SETORES) {
+        retorne -1;
+    }
+    por(int i = 0; i < 512; i++) {
+        atl_buf[i] = origem[i];
+    }
+    se(d.escrever_setores(base + setor, 1L, (longo)atl_buf) != 0) {
+        retorne -1;
+    }
+    retorne 0;
+}
+
+// lê um setor da área de atualização. 0 = ok
+longo atualizacao_ler(longo setor, byte* destino) {
+    Disco* d = disco_procurar();
+    se(d == nulo || setor < 0 || setor >= ESPACO_SETORES) {
+        retorne -1;
+    }
+    se(d.ler_setores(ATUALIZACAO_SETOR + setor, 1L, (longo)atl_buf) != 0) {
+        retorne -1;
+    }
+    por(int i = 0; i < 512; i++) {
+        destino[i] = atl_buf[i];
+    }
+    retorne 0;
+}

@@ -1,6 +1,6 @@
-// boot/familias/allwinner/axp223.fpb
+// boot/familias/allwinner/comum/axp223.fpb
 // chip de energia AXP223 pelo barramento RSB do A33, adaptado do U-Boot(rsb.c e axp221.c, GPL-2.0+)
-#incluir "../../carregador/operacoes.fpb"
+#incluir "../../../carregador/operacoes.fpb"
 
 #macro RSB 0x01F03400L #macrofim
 
@@ -68,35 +68,4 @@ int axp_escrever(int registro, int valor) {
     reg_escrever(RSB + 0x1C, (longo)valor);
     reg_escrever(RSB + 0x2C, 0x4EL);
     retorne rsb_transferir();
-}
-
-// liga DC1SW, DLDO1 e LDO_IO1(toque), os dois LDO em 3,3 V
-// energia: erro(0 = ok), número do AXP, saídas antes e depois(registrador 0x12)
-nulo energia_ligar(int* energia) {
-    energia[0] = 0;
-    energia[1] = -1;
-    energia[2] = -1;
-    energia[3] = -1;
-    se(rsb_iniciar() != 0) {
-        energia[0] = 1;
-        retorne;
-    }
-    energia[1] = axp_ler(0x03);
-    int saidas = axp_ler(0x12);
-    energia[2] = saidas;
-    se(saidas < 0) {
-        energia[0] = 2;
-        retorne;
-    }
-    se(axp_escrever(0x15, 26) != 0 || axp_escrever(0x12, saidas | 0x88) != 0) {
-        energia[0] = 3;
-        retorne;
-    }
-    // LDO_IO1: tensão no 0x93 e GPIO1 como LDO no 0x92
-    se(axp_escrever(0x93, 26) != 0 || axp_escrever(0x92, 0x03) != 0) {
-        energia[0] = 4;
-        retorne;
-    }
-    pausar(1000000);
-    energia[3] = axp_ler(0x12);
 }

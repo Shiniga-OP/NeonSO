@@ -9,6 +9,13 @@ estatico int graf_largura;
 estatico int graf_altura;
 estatico int graf_passo;
 
+// 1 = só desenha dentro do corte
+estatico int graf_corte;
+estatico int graf_corte_x0;
+estatico int graf_corte_y0;
+estatico int graf_corte_x1;
+estatico int graf_corte_y1;
+
 // cores do tema atual
 estatico int cor_fundo;
 estatico int cor_janela;
@@ -76,10 +83,36 @@ nulo graf_retangulo(int x, int y, int l, int a, int cor) {
     se(y1 > graf_altura) {
         y1 = graf_altura;
     }
-    int* quadro = (int*)graf_endereco;
+    se(graf_corte == 1) {
+        se(x < graf_corte_x0) {
+            x = graf_corte_x0;
+        }
+        se(y < graf_corte_y0) {
+            y = graf_corte_y0;
+        }
+        se(x1 > graf_corte_x1) {
+            x1 = graf_corte_x1;
+        }
+        se(y1 > graf_corte_y1) {
+            y1 = graf_corte_y1;
+        }
+    }
+    // dois pixels por vez
+    longo par = (((longo)cor) & 0xFFFFFFFFL) | (((longo)cor) << 32);
     por(int j = y; j < y1; j++) {
-        por(int i = x; i < x1; i++) {
-            quadro[j * graf_passo + i] = cor;
+        int* linha = (int*)(graf_endereco + (longo)j * graf_passo * 4);
+        int i = x;
+        se(i < x1 && (i & 1) == 1) {
+            linha[i] = cor;
+            i++;
+        }
+        longo* dupla = (longo*)linha;
+        enquanto(i + 1 < x1) {
+            dupla[i >> 1] = par;
+            i += 2;
+        }
+        se(i < x1) {
+            linha[i] = cor;
         }
     }
 }

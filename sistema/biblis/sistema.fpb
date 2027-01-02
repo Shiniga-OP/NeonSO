@@ -23,10 +23,32 @@ longo esperar(longo pid, int* status) {
     retorne #chamada_sistema 19, pid, status, 0, 0;
 }
 
+// devolve o PID de um filho que já terminou, ou 0 se nenhum terminou
+longo esperar_sem_travar(longo pid, int* status) {
+    retorne #chamada_sistema 19, pid, status, 1, 0;
+}
+
+// 0x4406 = CTL_SISTEMA_ENCERRAR, só filhos. 0 = ok. Depois é preciso esperar o filho
+longo encerrar(longo pid) {
+    longo[4] arg = { 0, 0, 0, 0 };
+    arg[0] = pid;
+    retorne #chamada_sistema 26, 0, 0x4406, arg;
+}
+
 // 0x4401 = CTL_SISTEMA_DESLIGAR. Só volta se falhar
 longo desligar() {
     longo[4] nada = { 0, 0, 0, 0 };
     retorne #chamada_sistema 26, 0, 0x4401, nada;
+}
+
+// 0x4402 = CTL_SISTEMA_BATERIA. 0 a 100, ou -1 se não houver
+int bateria_obter() {
+    longo[4] nada = { 0, 0, 0, 0 };
+    longo r = #chamada_sistema 26, 0, 0x4402, nada;
+    se(r < 0 || r > 100) {
+        retorne -1;
+    }
+    retorne (int)r;
 }
 
 // modos: 0x1 = escrita, 0x40 = criar, 0x200 = zerar. Negativo = erro
@@ -56,4 +78,36 @@ longo desc_fechar(longo desc) {
 nulo limpar() {
     longo[4] nada = { 0, 0, 0, 0 };
     #chamada_sistema 26, 1, 0x4302, nada;
+}
+
+// 0x4403 = CTL_SISTEMA_SEQUENCIA, da imagem iniciada
+longo atualizacao_sequencia() {
+    longo[4] nada = { 0, 0, 0, 0 };
+    retorne #chamada_sistema 26, 0, 0x4403, nada;
+}
+
+// 0x4404 = CTL_SISTEMA_GRAVAR, um setor no espaço livre. 0 = ok
+longo atualizacao_gravar(longo setor, byte* dados) {
+    longo[4] arg = { 0, 0, 0, 0 };
+    arg[0] = setor;
+    arg[1] = (longo)dados;
+    retorne #chamada_sistema 26, 0, 0x4404, arg;
+}
+
+// 0x4405 = CTL_SISTEMA_LER_ATUALIZACAO, um setor da imagem nova. 0 = ok
+longo atualizacao_ler(longo setor, byte* destino) {
+    longo[4] arg = { 0, 0, 0, 0 };
+    arg[0] = setor;
+    arg[1] = (longo)destino;
+    retorne #chamada_sistema 26, 0, 0x4405, arg;
+}
+
+// memória compartilhada, até 16 MB. O descritor passa para os filhos, também depois do executar
+longo memoria_criar() {
+    retorne desc_abrir("/disp/memoria", 2);
+}
+
+// o primeiro mapear define o tamanho. Negativo = erro
+longo memoria_mapear(longo desc, longo tam) {
+    retorne #chamada_sistema 3, 0, tam, 3, 1, desc, 0;
 }

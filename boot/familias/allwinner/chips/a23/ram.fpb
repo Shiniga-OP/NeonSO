@@ -1,0 +1,174 @@
+// boot/familias/allwinner/chips/a23/ram.fpb
+// RAM DDR3 do Allwinner A23, adaptado do U-Boot(dram_sun8i_a23.c e dram_helpers.c, GPL-2.0+)
+// detecta largura(8 ou 16) e linhas, numa fila só. O relógio e o ZQ são da placa
+// os tempos são os valores fixos do U-Boot, já convertidos pros registradores
+#incluir "../../../../carregador/operacoes.fpb"
+
+#macro CCM 0x01C20000L #macrofim
+#macro COM 0x01C62000L #macrofim
+#macro CTL 0x01C63000L #macrofim
+#macro PHY 0x01C65000L #macrofim
+#macro RAM_BASE 0x40000000L #macrofim
+
+longo ram_reg(longo endereco) {
+    int* reg = (int*)endereco;
+    retorne (longo)reg[0] & 0xFFFFFFFFL;
+}
+
+// 0 = ok, -1 = o hardware não respondeu a tempo
+int ram_aguardar(longo endereco, longo mascara, longo valor) {
+    por(int i = 0; i < 10000000; i++) {
+        se((ram_reg(endereco) & mascara) == valor) {
+            retorne 0;
+        }
+    }
+    retorne -1;
+}
+
+// PLL5 na metade do relógio da RAM(é de propósito), sem sigma-delta
+nulo ram_relogio(longo relogio) {
+    longo n = relogio / 24;
+    reg_escrever(CCM + 0x20, 0x80100001L | ((n - 1) << 8));
+    pausar(10000);
+    // reset e relógio do controlador
+    reg_trocar(CCM + 0x2C0, 0L, 0x4000L);
+    reg_trocar(CCM + 0x60, 0L, 0x4000L);
+}
+
+nulo ram_tempos(longo relogio) {
+    reg_escrever(PHY + 0x44, 0x1000040BL);
+    reg_escrever(PHY + 0x18, (relogio >= 480) ? 0x5C000L : 0xDC000L);
+    reg_escrever(PHY + 0x08, 0x0A003E3FL);
+    reg_escrever(PHY + 0x0C, 0x03008421L);
+    reg_escrever(PHY + 0x54, 0x1A50L);
+    reg_escrever(PHY + 0x58, 0x4L);
+    reg_escrever(PHY + 0x5C, 0x10L);
+    reg_escrever(PHY + 0x60, 0x0L);
+    reg_escrever(PHY + 0x24, 0x83DEFL);
+    reg_escrever(PHY + 0x28, 0x18082356L);
+    reg_escrever(PHY + 0x2C, 0xAAF4156L);
+    reg_escrever(PHY + 0x48, 0x448C5533L);
+    reg_escrever(PHY + 0x50, 0x8010D00L);
+    reg_escrever(PHY + 0x68, 0x1000081L);
+    reg_escrever(CTL + 0x50, 0x201700L);
+    reg_escrever(CTL + 0x100, 0xB10030CL);
+    reg_escrever(CTL + 0x104, 0x30311L);
+    reg_escrever(CTL + 0x108, 0x3050409L);
+    reg_escrever(CTL + 0x10C, 0x2006L);
+    reg_escrever(CTL + 0x110, 0x5020205L);
+    reg_escrever(CTL + 0x114, 0x7040302L);
+    reg_escrever(CTL + 0x120, 0x8L);
+    reg_escrever(CTL + 0x190, 0x2030102L);
+    reg_trocar(CTL + 0x194, 0L, 0x80000L);
+    reg_escrever(CTL + 0x250, 0xF002001L);
+    reg_escrever(CTL + 0xDC, 0x1A500004L);
+    reg_escrever(CTL + 0xE0, 0x100000L);
+    reg_escrever(CTL + 0x1B0, 0x0L);
+    reg_escrever(CTL + 0x1A0, 0x80000000L);
+    reg_escrever(CTL + 0x64, 0x3C0078L);
+    reg_escrever(CTL + 0x00, 0x1040401L);
+    reg_escrever(CTL + 0x60, 0x1L);
+    reg_escrever(CTL + 0x1B0, 0x1L);
+}
+
+// ZQ e treino do PHY. Devolve a largura(8 ou 16), ou 0 se falhar
+int ram_treinar(longo zq) {
+    reg_escrever(PHY + 0x184, (zq >> 8) & 0xFF);
+    reg_escrever(PHY + 0x04, 0x3L);
+    pausar(100);
+    se(ram_aguardar(PHY + 0x10, 0x9L, 0x9L) != 0) {
+        retorne 0;
+    }
+    reg_escrever(PHY + 0x190, ram_reg(PHY + 0x188) | 0x10000000L);
+    reg_escrever(PHY + 0x184, zq & 0xFF);
+
+    reg_escrever(PHY + 0x04, 0x5F3L);
+    pausar(100);
+    se(ram_aguardar(PHY + 0x10, 0x3L, 0x3L) != 0) {
+        retorne 0;
+    }
+    se((ram_reg(PHY + 0x208) & 0x01000000L) == 0) {
+        retorne 16;
+    }
+    // a metade alta não respondeu: treina de novo com 8 bits
+    reg_escrever(PHY + 0x200, 0L);
+    reg_escrever(PHY + 0x184, zq & 0xFF);
+    reg_escrever(PHY + 0x04, 0x5F3L);
+    pausar(20000);
+    reg_trocar(CTL, 0L, 0x1000L);
+    retorne 8;
+}
+
+int ram_iguais(longo pos) {
+    int* base = (int*)RAM_BASE;
+    int* outro = (int*)(RAM_BASE + pos);
+    int antes_base = base[0];
+    int antes_outro = outro[0];
+    base[0] = 0;
+    outro[0] = (int)0xAA55AA55L;
+    #instrucao<BARREIRA_DADOS>;
+    int iguais = (base[0] == outro[0]) ? 1 : 0;
+    base[0] = antes_base;
+    outro[0] = antes_outro;
+    retorne iguais;
+}
+
+// prioridade de cada porta da RAM
+nulo ram_porta(int porta, longo a, longo b) {
+    reg_escrever(COM + 0x10 + porta * 8, a);
+    reg_escrever(COM + 0x14 + porta * 8, b);
+}
+
+nulo ram_prioridades() {
+    ram_porta(0, 0x8L, 0x1000DL);
+    ram_porta(1, 0x4L, 0x80L);
+    ram_porta(2, 0x4L, 0x19L);
+    ram_porta(3, 0x4L, 0x80L);
+    ram_porta(4, 0x4L, 0x1010040L);
+    ram_porta(5, 0x4L, 0x1002FL);
+    ram_porta(6, 0x4L, 0x10020L);
+    ram_porta(7, 0x4L, 0x10020L);
+    ram_porta(8, 0x8L, 0x1L);
+    ram_porta(9, 0x8L, 0x5L);
+    ram_porta(10, 0x8L, 0x3L);
+    ram_porta(11, 0x8L, 0x5L);
+    ram_porta(12, 0x8L, 0x3L);
+    ram_porta(13, 0x8L, 0x4L);
+    ram_porta(14, 0x8L, 0x2L);
+    ram_porta(15, 0x8L, 0x3L);
+    reg_escrever(COM + 0x90, 0x10138L);
+}
+
+// devolve o tamanho em bytes. 0 = falhou
+longo ram_iniciar(longo relogio, longo zq) {
+    ram_relogio(relogio);
+    ram_tempos(relogio);
+
+    // tira o relógio da RAM do reset
+    reg_trocar(CCM + 0xF4, 0L, 0x80000000L);
+    reg_trocar(COM + 0x04, 0L, 0x80000L);
+
+    int largura = ram_treinar(zq);
+    se(largura == 0) {
+        retorne 0;
+    }
+    se(ram_aguardar(CTL + 0x04, 0x1L, 0x1L) != 0) {
+        retorne 0;
+    }
+    reg_escrever(PHY + 0x08, 0x08003E3FL);
+    reg_escrever(CTL + 0x60, 0L);
+
+    int barramento = (largura == 16) ? 1 : 0;
+    longo pagina = (longo)(7 + barramento) << 8;
+    // linhas: começa com 16 e procura onde o endereço se repete
+    reg_escrever(COM, 0x000310F4L | pagina);
+    reg_trocar(COM + 0xA8, 0L, 0x3FFFFL);
+    int linhas = 11;
+    enquanto(linhas < 16 && ram_iguais(1L << (linhas + 13 + barramento)) == 0) {
+        linhas++;
+    }
+    reg_trocar(COM, 0xF0L, (longo)(linhas - 1) << 4);
+    ram_prioridades();
+
+    retorne 1L << (linhas + 13 + barramento);
+}

@@ -1,0 +1,5 @@
+// boot/familias/allwinner/placas/napoli/entrada.fpb
+#incluir "../../chips/a23/relogios.fpb"
+#incluir "../../chips/a23/ram.fpb"
+#incluir "placa.fpb"
+#incluir "../../comum/partida.fpb"

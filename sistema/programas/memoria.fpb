@@ -1,0 +1,50 @@
+// sistema/programas/memoria.fpb
+// teste da memória compartilhada: o filho troca de programa e escreve no que o pai criou
+#incluir "~impressao.fpb"
+#incluir "../biblis/args.fpb"
+#incluir "../biblis/sistema.fpb"
+
+// argv[1] é o descritor, um dígito
+nulo filho() {
+    car* texto = arg_obter(1);
+    longo p = memoria_mapear(texto[0] - '0', 4096);
+    se(p < 0) {
+        escrever("[memoria]: o filho não mapeou\n");
+        retorne;
+    }
+    int* dados = (int*)p;
+    dados[0] = 42;
+}
+
+nulo inicio() {
+    se(arg_contar() == 2) {
+        filho();
+        retorne;
+    }
+    longo desc = memoria_criar();
+    longo p = memoria_mapear(desc, 4096);
+    se(desc < 0 || p < 0) {
+        escrever("[memoria]: falhou ao criar\n");
+        retorne;
+    }
+    int* dados = (int*)p;
+    longo pid = clonar();
+    se(pid == 0) {
+        car[2] numero;
+        numero[0] = (car)('0' + desc);
+        numero[1] = 0;
+        car* nome = "memoria";
+        longo[3] argv = { 0, 0, 0 };
+        argv[0] = (longo)nome;
+        argv[1] = (longo)numero;
+        executar(nome, argv);
+        retorne;
+    }
+    int[1] status;
+    esperar(pid, status);
+    se(dados[0] == 42) {
+        escrever("[memoria]: funcionou\n");
+    } senao {
+        escrever("[memoria]: falhou\n");
+    }
+}

@@ -7,9 +7,9 @@
 #incluir "tabela.fpb"
 #incluir "escalonador.fpb"
 
-nulo encerrar_atual(longo* q, longo codigo) {
-    Processo* p = (Processo*)processos[atual];
-    mmu_usar_nucleo();
+// encerra o processo da posição "n". Não troca de processo
+nulo encerrar_processo(int n, longo codigo) {
+    Processo* p = (Processo*)processos[n];
     // os filhos ficam sem pai, e os que já terminaram somem
     por(int i = 0; i < PROCESSOS_MAX; i++) {
         se(processos[i] != 0) {
@@ -23,7 +23,7 @@ nulo encerrar_atual(longo* q, longo codigo) {
         }
     }
     se(p.pai == 0) {
-        liberar_processo(atual);
+        liberar_processo(n);
     } senao {
         // fica como zumbi até o pai ler o código
         liberar_memoria(p);
@@ -38,7 +38,29 @@ nulo encerrar_atual(longo* q, longo codigo) {
             }
         }
     }
+}
+
+nulo encerrar_atual(longo* q, longo codigo) {
+    mmu_usar_nucleo();
+    encerrar_processo(atual, codigo);
     escalonar(q);
+}
+
+// o processo atual só encerra os próprios filhos. 0 = ok
+longo encerrar_filho(longo pid) {
+    Processo* p = (Processo*)processos[atual];
+    por(int i = 0; i < PROCESSOS_MAX; i++) {
+        se(processos[i] != 0) {
+            Processo* filho = (Processo*)processos[i];
+            se(filho.pid == pid && filho.pai == p.pid) {
+                se(filho.estado != ZUMBI) {
+                    encerrar_processo(i, 137);
+                }
+                retorne 0;
+            }
+        }
+    }
+    retorne -1;
 }
 
 // o programa tocou em memória que não é dele: derruba só ele

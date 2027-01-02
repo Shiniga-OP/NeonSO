@@ -1,11 +1,35 @@
 // sistema/programas/area.fpb
-// área de trabalho: clique nos botões, ou "t" troca o tema e "s" sai
+// área de trabalho e gerenciador de janelas: só ela desenha na tela
+// clique num ícone para abrir. Sem janela aberta, "t" troca o tema e "s" sai
 #incluir "~impressao.fpb"
 #incluir "../biblis/grafico.fpb"
 #incluir "../biblis/sistema.fpb"
+#incluir "../biblis/janela.fpb"
+
+#macro JANELAS 4 #macrofim
+#macro APPS 3 #macrofim
+// tamanho da janela com borda e barra de título
+#macro TOTAL_L (JAN_L + 6) #macrofim
+#macro TOTAL_A (JAN_A + 38) #macrofim
 
 estatico int escuro = 1;
-estatico int janela_aberta = 1;
+// uma posição por janela. pid 0 = livre
+estatico longo[4] jan_pid;
+estatico longo[4] jan_desc;
+estatico longo[4] jan_mem;
+estatico int[4] jan_app;
+estatico int[4] jan_x;
+estatico int[4] jan_y;
+// último quadro copiado
+estatico int[4] jan_visto;
+// índices das janelas, de trás para a frente
+estatico int[4] ordem;
+estatico int abertas = 0;
+estatico longo ponteiro;
+// janela sendo movida, -1 = nenhuma
+estatico int movendo = -1;
+estatico int mover_x;
+estatico int mover_y;
 estatico int menu_aberto = 0;
 estatico longo teclado;
 estatico int teclado_visivel = 0;
@@ -14,6 +38,8 @@ estatico int alt_util;
 estatico int cursor_x = 0;
 estatico int cursor_y = 0;
 estatico int cursor_na_tela = 0;
+// última carga lida, -1 = sem bateria
+estatico int carga = -1;
 // pixels debaixo do cursor
 estatico int[144] fundo_cursor;
 
@@ -64,25 +90,271 @@ nulo mostrar_teclado(int v) {
     }
 }
 
+// escreve "n%" no canto direito da barra
+nulo desenhar_bateria(int barra) {
+    se(carga < 0) {
+        retorne;
+    }
+    car[5] t;
+    int n = 0;
+    se(carga >= 100) {
+        t[n] = '1';
+        n++;
+    }
+    se(carga >= 10) {
+        t[n] = (car)('0' + carga / 10 % 10);
+        n++;
+    }
+    t[n] = (car)('0' + carga % 10);
+    n++;
+    t[n] = '%';
+    n++;
+    t[n] = 0;
+    graf_texto(t, graf_largura - n * 16 - 12, barra + 12, 2, cor_texto_titulo);
+}
+
+car* app_nome(int a) {
+    se(a == 0) {
+        retorne "contador";
+    }
+    se(a == 1) {
+        retorne "relogio";
+    }
+    retorne "pintura";
+}
+
+car* app_titulo(int a) {
+    se(a == 0) {
+        retorne "Contador";
+    }
+    se(a == 1) {
+        retorne "Relogio";
+    }
+    retorne "Pintura";
+}
+
+nulo desenhar_icone(int a, int x, int y) {
+    int branco = (int)0xFFFFFFFFL;
+    se(a == 0) {
+        graf_retangulo(x, y, 48, 48, (int)0xFF2E7D32L);
+        graf_retangulo(x + 20, y + 10, 8, 28, branco);
+        graf_retangulo(x + 10, y + 20, 28, 8, branco);
+    } senao se(a == 1) {
+        graf_retangulo(x, y, 48, 48, (int)0xFF0A55D0L);
+        graf_retangulo(x + 8, y + 8, 32, 32, branco);
+        graf_retangulo(x + 22, y + 12, 4, 14, (int)0xFF000000L);
+        graf_retangulo(x + 22, y + 22, 14, 4, (int)0xFF000000L);
+    } senao {
+        graf_retangulo(x, y, 48, 48, (int)0xFFECE9D8L);
+        graf_retangulo(x + 8, y + 8, 12, 12, (int)0xFFB03A2EL);
+        graf_retangulo(x + 26, y + 14, 12, 12, (int)0xFF0A55D0L);
+        graf_retangulo(x + 14, y + 28, 12, 12, (int)0xFF2E7D32L);
+    }
+    graf_texto(app_titulo(a), x - 8, y + 52, 1, cor_texto_titulo);
+}
+
+// mantém a janela acima da barra e dentro da tela
+nulo prender(int i) {
+    se(jan_x[i] > graf_largura - TOTAL_L) {
+        jan_x[i] = graf_largura - TOTAL_L;
+    }
+    se(jan_y[i] > alt_util - 40 - TOTAL_A) {
+        jan_y[i] = alt_util - 40 - TOTAL_A;
+    }
+    se(jan_x[i] < 0) {
+        jan_x[i] = 0;
+    }
+    se(jan_y[i] < 0) {
+        jan_y[i] = 0;
+    }
+}
+
+// copia o desenho do programa para dentro da moldura, respeitando o corte
+nulo copiar_janela(int i) {
+    int* h = (int*)jan_mem[i];
+    int x = jan_x[i] + 3;
+    int y = jan_y[i] + 35;
+    int x0 = x;
+    int y0 = y;
+    int x1 = x + JAN_L;
+    int y1 = y + JAN_A;
+    se(x1 > graf_largura) {
+        x1 = graf_largura;
+    }
+    se(y1 > alt_util - 40) {
+        y1 = alt_util - 40;
+    }
+    se(graf_corte == 1) {
+        se(x0 < graf_corte_x0) {
+            x0 = graf_corte_x0;
+        }
+        se(y0 < graf_corte_y0) {
+            y0 = graf_corte_y0;
+        }
+        se(x1 > graf_corte_x1) {
+            x1 = graf_corte_x1;
+        }
+        se(y1 > graf_corte_y1) {
+            y1 = graf_corte_y1;
+        }
+    } senao {
+        // só a cópia inteira conta como vista
+        jan_visto[i] = h[2];
+    }
+    int largura = x1 - x0;
+    por(int j = y0; j < y1; j++) {
+        int* origem = (int*)(jan_mem[i] + JAN_CAB + (longo)((j - y) * JAN_L + x0 - x) * 4);
+        int* destino = (int*)(graf_endereco + (longo)(j * graf_passo + x0) * 4);
+        longo* origem2 = (longo*)origem;
+        longo* destino2 = (longo*)destino;
+        int k = 0;
+        enquanto(k + 1 < largura) {
+            destino2[k >> 1] = origem2[k >> 1];
+            k += 2;
+        }
+        se(k < largura) {
+            destino[k] = origem[k];
+        }
+    }
+}
+
+// tira a janela da lista de ordem
+nulo ordem_tirar(int i) {
+    int n = 0;
+    por(int k = 0; k < abertas; k++) {
+        se(ordem[k] != i) {
+            ordem[n] = ordem[k];
+            n++;
+        }
+    }
+    abertas = n;
+}
+
+nulo trazer_frente(int i) {
+    ordem_tirar(i);
+    ordem[abertas] = i;
+    abertas++;
+}
+
+nulo enviar_evento(int i, int tipo, int x, int y, int tecla) {
+    int* h = (int*)jan_mem[i];
+    // fila cheia: o programa não está lendo, o evento se perde
+    se(h[3] - h[4] >= 32) {
+        retorne;
+    }
+    int pos = 16 + (h[3] & 31) * 4;
+    h[pos] = tipo;
+    h[pos + 1] = x;
+    h[pos + 2] = y;
+    h[pos + 3] = tecla;
+    h[3] = h[3] + 1;
+}
+
+// vivo = 0 quando o programa já terminou e foi esperado
+nulo fechar_janela(int i, int vivo) {
+    int[1] status;
+    se(vivo == 1) {
+        encerrar(jan_pid[i]);
+        esperar(jan_pid[i], status);
+    }
+    desc_fechar(jan_desc[i]);
+    jan_pid[i] = 0;
+    se(movendo == i) {
+        movendo = -1;
+    }
+    ordem_tirar(i);
+}
+
+nulo fechar_todas() {
+    enquanto(abertas > 0) {
+        fechar_janela(ordem[0], 1);
+    }
+}
+
+nulo abrir_janela(int a) {
+    int i = 0;
+    enquanto(i < JANELAS && jan_pid[i] != 0) {
+        i++;
+    }
+    se(i == JANELAS) {
+        retorne;
+    }
+    longo desc = memoria_criar();
+    se(desc < 0) {
+        retorne;
+    }
+    longo mem = memoria_mapear(desc, JAN_CAB + JAN_L * JAN_A * 4);
+    se(mem < 0) {
+        desc_fechar(desc);
+        retorne;
+    }
+    int* h = (int*)mem;
+    h[0] = JAN_L;
+    h[1] = JAN_A;
+    h[2] = 0;
+    h[3] = 0;
+    h[4] = 0;
+    h[6] = escuro;
+    int* pixels = (int*)(mem + JAN_CAB);
+    por(int k = 0; k < JAN_L * JAN_A; k++) {
+        pixels[k] = cor_janela;
+    }
+    longo pid = clonar();
+    se(pid == 0) {
+        // o programa só pode ficar com a própria memória
+        por(int j = 0; j < JANELAS; j++) {
+            se(jan_pid[j] != 0) {
+                desc_fechar(jan_desc[j]);
+            }
+        }
+        desc_fechar(ponteiro);
+        desc_fechar(teclado);
+        desc_fechar(graf_descritor);
+        car[24] numero;
+        numero_tex(desc, numero);
+        car* nome = app_nome(a);
+        longo[3] argv = { 0, 0, 0 };
+        argv[0] = (longo)nome;
+        argv[1] = (longo)numero;
+        executar(nome, argv);
+        #chamada_sistema 2, 1;
+    }
+    se(pid < 0) {
+        desc_fechar(desc);
+        retorne;
+    }
+    jan_pid[i] = pid;
+    jan_desc[i] = desc;
+    jan_mem[i] = mem;
+    jan_app[i] = a;
+    jan_x[i] = 90 + i * 24;
+    jan_y[i] = 12 + i * 24;
+    jan_visto[i] = 0;
+    trazer_frente(i);
+}
+
 nulo desenhar() {
     graf_retangulo(0, 0, graf_largura, alt_util, cor_fundo);
     int barra = alt_util - 40;
-    se(janela_aberta == 1) {
-        int x = graf_largura / 4;
-        int y = alt_util / 4;
-        graf_janela("Bem-vindo", x, y, graf_largura / 2, alt_util / 2);
-        graf_texto("T: trocar o tema", x + 24, y + 60, 2, cor_texto);
-        graf_texto("S: sair", x + 24, y + 90, 2, cor_texto);
+    por(int a = 0; a < APPS; a++) {
+        desenhar_icone(a, 16, 16 + a * 72);
+    }
+    por(int k = 0; k < abertas; k++) {
+        int i = ordem[k];
+        prender(i);
+        graf_janela(app_titulo(jan_app[i]), jan_x[i], jan_y[i], TOTAL_L, TOTAL_A);
+        copiar_janela(i);
     }
     graf_retangulo(0, barra, graf_largura, 40, cor_titulo);
     graf_retangulo(4, barra + 4, 96, 32, (int)0xFF2E7D32L);
     graf_texto("Neon", 20, barra + 12, 2, (int)0xFFFFFFFFL);
     graf_retangulo(108, barra + 4, 144, 32, cor_janela);
     graf_texto("Teclado", 124, barra + 12, 2, cor_texto);
+    desenhar_bateria(barra);
     se(menu_aberto == 1) {
         graf_retangulo(0, barra - 160, 240, 160, cor_borda);
         graf_retangulo(3, barra - 157, 234, 154, cor_janela);
-        graf_texto("Janela", 16, barra - 144, 2, cor_texto);
+        graf_texto("Fechar tudo", 16, barra - 144, 2, cor_texto);
         graf_texto("Trocar tema", 16, barra - 104, 2, cor_texto);
         graf_texto("Sair", 16, barra - 64, 2, cor_texto);
         graf_texto("Desligar", 16, barra - 24, 2, cor_texto);
@@ -96,9 +368,30 @@ nulo redesenhar() {
     graf_atualizar();
 }
 
+// redesenha só um pedaço da tela
+nulo redesenhar_area(int x, int y, int l, int a) {
+    cursor_esconder();
+    graf_corte = 1;
+    graf_corte_x0 = x;
+    graf_corte_y0 = y;
+    graf_corte_x1 = x + l;
+    graf_corte_y1 = y + a;
+    desenhar();
+    graf_corte = 0;
+    cursor_mostrar(cursor_x, cursor_y);
+    graf_atualizar_area(x, y, l, a);
+    graf_atualizar_area(cursor_x, cursor_y, 12, 12);
+}
+
 nulo trocar_tema() {
     escuro = 1 - escuro;
     graf_def_tema(escuro);
+    por(int k = 0; k < abertas; k++) {
+        int i = ordem[k];
+        int* h = (int*)jan_mem[i];
+        h[6] = escuro;
+        enviar_evento(i, EV_TEMA, 0, 0, 0);
+    }
 }
 
 // 0 = continua, 1 = sair, 2 = desligar
@@ -109,7 +402,7 @@ int clicar(int x, int y) {
         se(x < 240 && y >= barra - 160 && y < barra) {
             int item = (y - (barra - 160)) / 40;
             se(item == 0) {
-                janela_aberta = 1;
+                fechar_todas();
             } senao se(item == 1) {
                 trocar_tema();
             } senao se(item == 2) {
@@ -123,15 +416,91 @@ int clicar(int x, int y) {
         mostrar_teclado(1 - teclado_visivel);
     } senao se(x >= 4 && x < 100 && y >= barra && y < alt_util) {
         menu_aberto = 1;
-    } senao se(janela_aberta == 1) {
-        // botão de fechar, no canto da janela
-        int bx = graf_largura / 4 + graf_largura / 2 - 33;
-        int by = alt_util / 4 + 7;
-        se(x >= bx && x < bx + 24 && y >= by && y < by + 24) {
-            janela_aberta = 0;
+    } senao {
+        // da janela da frente para a de trás
+        por(int k = abertas - 1; k >= 0; k--) {
+            int i = ordem[k];
+            int rx = x - jan_x[i];
+            int ry = y - jan_y[i];
+            se(rx >= 0 && rx < TOTAL_L && ry >= 0 && ry < TOTAL_A) {
+                trazer_frente(i);
+                se(rx >= TOTAL_L - 33 && rx < TOTAL_L - 9 && ry >= 7 && ry < 31) {
+                    fechar_janela(i, 1);
+                } senao se(ry < 35) {
+                    movendo = i;
+                    mover_x = rx;
+                    mover_y = ry;
+                } senao {
+                    enviar_evento(i, EV_CLIQUE, rx - 3, ry - 35, 0);
+                }
+                retorne 0;
+            }
+        }
+        por(int a = 0; a < APPS; a++) {
+            se(x >= 16 && x < 64 && y >= 16 + a * 72 && y < 76 + a * 72) {
+                abrir_janela(a);
+            }
         }
     }
     retorne 0;
+}
+
+// ponteiro apertado e em movimento: move a janela ou avisa o programa
+nulo arrastar(int x, int y) {
+    se(movendo >= 0) {
+        int ax = jan_x[movendo];
+        int ay = jan_y[movendo];
+        jan_x[movendo] = x - mover_x;
+        jan_y[movendo] = y - mover_y;
+        prender(movendo);
+        int nx = jan_x[movendo];
+        int ny = jan_y[movendo];
+        se(nx != ax || ny != ay) {
+            // o pedaço que cobre o lugar antigo e o novo
+            int x0 = (nx < ax) ? nx : ax;
+            int y0 = (ny < ay) ? ny : ay;
+            int x1 = (nx > ax) ? nx : ax;
+            int y1 = (ny > ay) ? ny : ay;
+            redesenhar_area(x0, y0, x1 - x0 + TOTAL_L, y1 - y0 + TOTAL_A);
+        }
+    } senao se(abertas > 0) {
+        int i = ordem[abertas - 1];
+        int rx = x - jan_x[i] - 3;
+        int ry = y - jan_y[i] - 35;
+        se(rx >= 0 && rx < JAN_L && ry >= 0 && ry < JAN_A) {
+            enviar_evento(i, EV_ARRASTE, rx, ry, 0);
+        }
+    }
+}
+
+// fecha o que terminou sozinho e copia o que os programas redesenharam
+nulo cuidar_janelas() {
+    int[1] status;
+    longo fim = esperar_sem_travar(-1, status);
+    se(fim > 0) {
+        por(int i = 0; i < JANELAS; i++) {
+            se(jan_pid[i] == fim) {
+                fechar_janela(i, 0);
+                redesenhar();
+            }
+        }
+    }
+    por(int k = 0; k < abertas; k++) {
+        int i = ordem[k];
+        int* h = (int*)jan_mem[i];
+        se(h[2] != jan_visto[i]) {
+            // atrás de outra ou com o menu aberto: desenha tudo para manter a ordem
+            se(k == abertas - 1 && menu_aberto == 0) {
+                cursor_esconder();
+                copiar_janela(i);
+                cursor_mostrar(cursor_x, cursor_y);
+                graf_atualizar_area(jan_x[i] + 3, jan_y[i] + 35, JAN_L, JAN_A);
+            } senao {
+                jan_visto[i] = h[2];
+                redesenhar_area(jan_x[i], jan_y[i], TOTAL_L, TOTAL_A);
+            }
+        }
+    }
 }
 
 nulo inicio() {
@@ -139,7 +508,7 @@ nulo inicio() {
         escrever("[area]: não foi possível abrir a tela\n");
         retorne;
     }
-    longo ponteiro = #chamada_sistema 6, -100, "/disp/ponteiro", 2;
+    ponteiro = #chamada_sistema 6, -100, "/disp/ponteiro", 2;
     longo[4] estado = { 0, 0, 0, 0 };
     longo[4] nada = { 0, 0, 0, 0 };
     longo[2] espera = { 0, 20000000 };
@@ -147,16 +516,20 @@ nulo inicio() {
     int sair_agora = 0;
     teclado = #chamada_sistema 6, -100, "/disp/teclado", 2;
     mostrar_teclado(0);
+    carga = bateria_obter();
+    int voltas = 0;
     redesenhar();
     enquanto(sair_agora == 0) {
         // 0x4301 = CTL_CONSOLE_PRONTO, só lê se houver tecla
         longo tem_tecla = #chamada_sistema 26, 0, 0x4301, nada;
         se(tem_tecla == 1) {
             int c = ler_car();
-            se(c == 's' || c == 'S') {
+            // com janela aberta as teclas vão para a da frente
+            se(abertas > 0) {
+                enviar_evento(ordem[abertas - 1], EV_TECLA, 0, 0, c);
+            } senao se(c == 's' || c == 'S') {
                 sair_agora = 1;
-            }
-            se(c == 't' || c == 'T') {
+            } senao se(c == 't' || c == 'T') {
                 trocar_tema();
                 redesenhar();
             }
@@ -175,6 +548,12 @@ nulo inicio() {
                     cursor_mostrar(x, y);
                     graf_atualizar_area(ax, ay, 12, 12);
                     graf_atualizar_area(x, y, 12, 12);
+                    se(agora == 1 && apertado == 1) {
+                        arrastar(x, y);
+                    }
+                }
+                se(agora == 0) {
+                    movendo = -1;
                 }
                 se(agora == 1 && apertado == 0) {
                     sair_agora = clicar(x, y);
@@ -183,8 +562,20 @@ nulo inicio() {
                 apertado = agora;
             }
         }
+        cuidar_janelas();
+        // 500 voltas de 20 ms: relê a cada 10 s, mais ou menos
+        voltas++;
+        se(voltas >= 500) {
+            voltas = 0;
+            int nova = bateria_obter();
+            se(nova != carga) {
+                carga = nova;
+                redesenhar();
+            }
+        }
         #chamada_sistema 14, espera, 0;
     }
+    fechar_todas();
     se(ponteiro >= 0) {
         #chamada_sistema 7, ponteiro;
     }

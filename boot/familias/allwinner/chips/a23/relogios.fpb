@@ -1,8 +1,8 @@
-// boot/familias/allwinner/chips/a33.fpb
-// só os registradores do Allwinner A33, valores tirados do U-Boot(GPL-2.0+)
-#incluir "../../../carregador/operacoes.fpb"
+// boot/familias/allwinner/chips/a23/relogios.fpb
+// só os registradores do Allwinner A23, valores tirados do U-Boot(GPL-2.0+)
+#incluir "../../../../carregador/operacoes.fpb"
 
-nulo a33_relogios() {
+nulo chip_relogios() {
     // LDO dos PLLs, com a chave 0xA7
     reg_trocar(0x01F01444L, 0xFF000000L, 0xA7000000L);
     reg_trocar(0x01F01444L, 0x00FFFFFFL, 0x00070007L);

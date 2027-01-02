@@ -16,8 +16,10 @@
 #incluir "memoria/memoria.fpb"
 #incluir "drivers/modulos.fpb"
 #incluir "drivers/i2c.fpb"
+#incluir "drivers/allwinner/rsb_sunxi.fpb"
+#incluir "drivers/bateria/axp223.fpb"
 
-estatico final car* versao = "0.0.4\n";
+estatico final car* versao = "0.0.6";
 
 // para placa sem UART: o que iria para ela aparece no console da tela
 #classe UartTela herda Uart {
@@ -57,6 +59,22 @@ nulo ram_conferir() {
     }
 }
 
+// 1 = o console já está na tela
+estatico int tela_pronta;
+
+nulo tela_iniciar() {
+    video_iniciar();
+    // a tela lê direto da RAM: com cache, as letras saem cortadas
+    se(quadro_obter() != 0) {
+        mmu_sem_cache(quadro_obter(), (longo)video_bytes_linha() * video_altura());
+    }
+    con_iniciar();
+    se(uart_principal == nulo) {
+        uart_def(novo UartTela);
+    }
+    tela_pronta = 1;
+}
+
 // registra todos os controladores: a árvore de dispositivos escolhe quais ligar
 nulo drivers_iniciar() {
     gic_v2_registrar();
@@ -64,6 +82,7 @@ nulo drivers_iniciar() {
     disco_virtio_registrar();
     disco_sunxi_registrar();
     i2c_sunxi_registrar();
+    rsb_sunxi_registrar();
     placa_listar();
     // daqui em diante os drivers usam o endereço da janela, não o físico
     sunxi_ccu = mmu_mapear_dispositivo(sunxi_ccu);
@@ -73,10 +92,22 @@ nulo drivers_iniciar() {
         d.base2 = mmu_mapear_dispositivo(d.base2);
         d = d.prox;
     }
+    // se o arranque deixou uma tela, o console aparece antes dos drivers
+    ram_ler(dtb_obter());
+    quadrobuffer_procurar();
+    se(video_principal != nulo) {
+        tela_iniciar();
+    }
+    escrever_tex("[partida]: controladores\n");
     controladores_ligar();
+    escrever_tex("[partida]: AXP223\n");
+    axp223_iniciar();
     // liga os módulos que o bootloader trouxe e o que sobrou
+    escrever_tex("[partida]: módulos\n");
     modulos_carregar();
+    escrever_tex("[partida]: controladores dos módulos\n");
     controladores_ligar();
+    escrever_tex("[partida]: drivers prontos\n");
 }
 
 nulo principal() {
@@ -85,18 +116,19 @@ nulo principal() {
     uart_config();
     escrever_tex("[Kernel]: Neon v");
     escrever_tex(versao);
+    escrever_tex("\n");
     escrever_tex("[Kernel]: executando no nível ");
     escrever_decimal(cpu_nivel());
     escrever_tex("\n");
     cpu_config_base();
     drivers_iniciar();
     ram_conferir();
-    video_iniciar();
-    con_iniciar();
-    se(uart_principal == nulo) {
-        uart_def(novo UartTela);
+    se(tela_pronta == 0) {
+        tela_iniciar();
     }
-    escrever_tex("[Kernel]: Neon 0.0.3 no ar\n");
+    escrever_tex("[Kernel]: Neon v");
+    escrever_tex(versao);
+    escrever_tex(" no ar\n");
     teclado_iniciar();
     cpu_config_interrupcoes();
     // o NC é o primeiro processo: só volta aqui se não puder rodar

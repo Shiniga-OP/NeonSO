@@ -1,6 +1,6 @@
-// boot/familias/allwinner/sd.fpb
+// boot/familias/allwinner/comum/sd.fpb
 // microSD no MMC0, 1 bit, sem DMA: grava o resultado no setor 90 e lê o kernel
-#incluir "../../carregador/operacoes.fpb"
+#incluir "../../../carregador/operacoes.fpb"
 
 #macro SD 0x01C0F000L #macrofim
 

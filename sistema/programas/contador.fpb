@@ -1,0 +1,35 @@
+// sistema/programas/contador.fpb
+// cada clique soma 1, a tecla "0" zera
+#incluir "../biblis/janela.fpb"
+
+estatico longo total = 0;
+
+nulo desenhar() {
+    car[24] t;
+    numero_tex(total, t);
+    graf_retangulo(0, 0, graf_largura, graf_altura, cor_janela);
+    graf_texto("Clique para somar", 24, 24, 2, cor_texto);
+    graf_texto(t, 24, 90, 6, cor_texto);
+    janela_atualizar();
+}
+
+nulo inicio() {
+    se(janela_iniciar() != 0) {
+        retorne;
+    }
+    int[4] ev;
+    desenhar();
+    enquanto(1 == 1) {
+        se(janela_evento(ev) == 1) {
+            se(ev[0] == EV_CLIQUE) {
+                total++;
+            }
+            se(ev[0] == EV_TECLA && ev[3] == '0') {
+                total = 0;
+            }
+            desenhar();
+        } senao {
+            janela_dormir();
+        }
+    }
+}

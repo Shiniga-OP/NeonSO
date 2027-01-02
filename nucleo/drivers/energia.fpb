@@ -2,6 +2,19 @@
 #incluir "dtb.fpb"
 #incluir "../cpu/cpu.fpb"
 
+// quem corta a energia da placa, quando não é o PSCI
+#classe Desligador {
+    // só volta se falhar
+    nulo desligar() {
+    }
+}
+
+estatico Desligador* desligador_principal;
+
+nulo desligador_def(Desligador* d) {
+    desligador_principal = d;
+}
+
 // 1 = hvc, 2 = smc, 0 = sem PSCI
 int energia_metodo() {
     int m = dtb_valor("arm,psci-1.0", "method", 0);
@@ -21,5 +34,8 @@ int energia_metodo() {
 
 // só volta se falhar
 nulo energia_desligar() {
+    se(desligador_principal != nulo) {
+        desligador_principal.desligar();
+    }
     cpu_desligar(energia_metodo());
 }

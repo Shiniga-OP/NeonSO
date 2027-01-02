@@ -6,8 +6,13 @@
 // área do mapear dentro do bloco, a partir do começo dele. Também é o tamanho máximo de um programa
 #macro AREA_INICIO 0x100000L #macrofim
 #macro AREA_FIM 0x180000L #macrofim
-// onde o kernel começa no disco: antes dele ficam 256 KB pro bootloader
-#macro KERNEL_SETOR 512L #macrofim
+// onde o espaço A começa no disco: depois da área de arquivos
+#macro KERNEL_SETOR 6144L #macrofim
+// dois espaços de 4 MB(A e B), cada um com kernel, módulos e programas
+// mudando aqui, mude também o Makefile
+#macro ESPACO_SETORES 8192L #macrofim
+// onde a imagem nova espera para ser instalada, depois do espaço B
+#macro ATUALIZACAO_SETOR (KERNEL_SETOR + 2L * ESPACO_SETORES) #macrofim
 
 // última página do bloco do usuário: argc, argv e os textos dos argumentos. A pilha começa logo abaixo
 #macro ARGS_TAM 4096L #macrofim
@@ -26,3 +31,9 @@
 #macro KERNEL_INICIO (RAM_INICIO + 0x200000L) #macrofim
 // onde o programa de usuário vê o quadro de vídeo. Não há RAM neste endereço
 #macro QUADRO_GRANDE (RAM_INICIO + 0x3C000000L) #macrofim
+// memória compartilhada: cada objeto tem uma vaga fixa, no mesmo endereço em todos os processos
+#macro COMPART_INICIO (RAM_INICIO + 0x30000000L) #macrofim
+#macro COMPART_VAGA 0x1000000L #macrofim
+#macro COMPART_VAGAS 8 #macrofim
+// blocos de 2 MB: 8 por vaga
+#macro COMPART_BLOCOS 64 #macrofim

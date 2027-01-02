@@ -1,0 +1,102 @@
+// ler_script.fpb
+// converte o script.bin da Allwinner em texto, sem libc
+#incluir "~arquivos.fpb"
+#incluir "~impressao.fpb"
+
+estatico car* dados;
+
+int palavra(longo pos) {
+    int* p = (int*)((longo)dados + pos);
+    retorne p[0];
+}
+
+nulo dizer_texto(longo pos, int max) {
+    car[2] letra;
+    letra[1] = 0;
+    por(int i = 0; i < max && dados[pos + i] != 0; i++) {
+        letra[0] = dados[pos + i];
+        escrever(letra);
+    }
+}
+
+nulo dizer_pino(longo pos) {
+    int porta = palavra(pos);
+    int num = palavra(pos + 4);
+    se(porta == 0xFFFF) {
+        escrever("port:power");
+    } senao {
+        car[2] letra;
+        letra[0] = 'A' + porta - 1;
+        letra[1] = 0;
+        escrever("port:P");
+        escrever(letra);
+    }
+    se(num < 10) {
+        escrever("0");
+    }
+    escreverf("%i", num);
+    // função, pull, força e valor
+    por(int i = 2; i < 6; i++) {
+        int v = palavra(pos + i * 4);
+        se(v == -1) {
+            escrever("<default>");
+        } senao {
+            escreverf("<%i>", v);
+        }
+    }
+}
+
+nulo converter(longo n) {
+    int secoes = palavra(0);
+    por(int i = 0; i < secoes && 16 + (i + 1) * 40 <= n; i++) {
+        longo s = 16 + i * 40;
+        escrever("\n[");
+        dizer_texto(s, 32);
+        escrever("]\n");
+        int total = palavra(s + 32);
+        longo base = (longo)palavra(s + 36) * 4;
+        por(int j = 0; j < total; j++) {
+            longo e = base + j * 40;
+            se(e < 0 || e + 40 > n) {
+                retorne;
+            }
+            longo pos = (longo)palavra(e + 32) * 4;
+            int tipo = palavra(e + 36) >> 16;
+            int palavras = palavra(e + 36) & 0xFFFF;
+            se(pos < 0 || pos + palavras * 4 > n) {
+                retorne;
+            }
+            dizer_texto(e, 32);
+            escrever(" = ");
+            se(tipo == 1) {
+                escreverf("%i", palavra(pos));
+            } senao se(tipo == 2) {
+                escrever("\"");
+                dizer_texto(pos, palavras * 4);
+                escrever("\"");
+            } senao se(tipo == 4) {
+                dizer_pino(pos);
+            }
+            escrever("\n");
+        }
+    }
+}
+
+nulo inicio(int argc, car** argv) {
+    se(argc < 2) {
+        escreverl("use: ler_script script.bin");
+        retorne;
+    }
+    longo n = 0;
+    dados = Arquivo.lerTudo(argv[1], @n);
+    se(dados == nulo) {
+        escreverl("não abriu");
+        retorne;
+    }
+    se(n < 16) {
+        escreverl("arquivo curto demais");
+    } senao {
+        converter(n);
+    }
+    mliberar(dados);
+}

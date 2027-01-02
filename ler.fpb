@@ -51,8 +51,8 @@ car* executar(car* fd) {
 }
 
 nulo inicio(int argc, car** argv) {
-    registro = fopen("/data/data/com.termux/files/home/neon/ler.log", "w");
-    se(registro == 0) {
+    registro = Arquivo.criar("/data/data/com.termux/files/home/neon/ler.log");
+    se(registro == nulo) {
         retorne;
     }
     car* erro = (argc < 2) ? "use pelo termux-usb" : executar(argv[1]);
@@ -61,5 +61,6 @@ nulo inicio(int argc, car** argv) {
         dizer(erro);
         dizer("\n");
     }
-    fclose(registro);
+    registro.fechar();
+    apagar registro;
 }

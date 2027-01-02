@@ -3,6 +3,7 @@
 #incluir "../../plataforma.fpb"
 #incluir "../drivers/terminal.fpb"
 #incluir "../drivers/energia.fpb"
+#incluir "../drivers/bateria.fpb"
 #incluir "../cpu/cpu.fpb"
 #incluir "../processos/carregador.fpb"
 #incluir "../processos/tabela.fpb"
@@ -11,6 +12,7 @@
 #incluir "chamadas.fpb"
 #incluir "executar.fpb"
 #incluir "chamadas_descritores.fpb"
+#incluir "atualizacao.fpb"
 
 longo mapear_no_processo(Processo* p, longo tam) {
     se(tam <= 0) {
@@ -56,6 +58,7 @@ longo clonar_processo(longo* q) {
     se(mmu_espaco_tem_quadro(pai.espaco) == 1) {
         mmu_espaco_mapear_quadro(filho.espaco);
     }
+    mmu_espaco_copiar_compart(pai.espaco, filho.espaco);
     filho.pai = pai.pid;
     retorne filho.pid;
 }
@@ -87,6 +90,11 @@ nulo esperar_filho(longo* q) {
     }
     se(filhos == 0) {
         cpu_def_ret(q, ERRO_SEM_FILHOS);
+        retorne;
+    }
+    // modo 1 = não esperar: devolve 0 se nenhum filho terminou
+    se((cpu_arg(q, 2) & 1) != 0) {
+        cpu_def_ret(q, 0);
         retorne;
     }
     // volta para o próprio svc quando um filho terminar
@@ -123,6 +131,44 @@ nulo processos_chamada(longo* q) {
     se(num == CHAMADA_CONTROLAR && cpu_arg(q, 1) == 0x4401) {
         energia_desligar();
         cpu_def_ret(q, ERRO_NAO_IMPLEMENTADA);
+        retorne;
+    }
+    // 0x4402 = CTL_SISTEMA_BATERIA
+    se(num == CHAMADA_CONTROLAR && cpu_arg(q, 1) == 0x4402) {
+        cpu_def_ret(q, bateria_obter());
+        retorne;
+    }
+    // 0x4403 = CTL_SISTEMA_SEQUENCIA
+    se(num == CHAMADA_CONTROLAR && cpu_arg(q, 1) == 0x4403) {
+        cpu_def_ret(q, atualizacao_sequencia());
+        retorne;
+    }
+    // 0x4406 = CTL_SISTEMA_ENCERRAR: arg[0] = PID de um filho
+    se(num == CHAMADA_CONTROLAR && cpu_arg(q, 1) == 0x4406) {
+        se(ponteiro_valido(cpu_arg(q, 2), 8) == 0) {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+            retorne;
+        }
+        longo* arg = (longo*)cpu_arg(q, 2);
+        cpu_def_ret(q, encerrar_filho(arg[0]));
+        retorne;
+    }
+    // 0x4404 = CTL_SISTEMA_GRAVAR, 0x4405 = CTL_SISTEMA_LER_ATUALIZACAO
+    se(num == CHAMADA_CONTROLAR && (cpu_arg(q, 1) == 0x4404 || cpu_arg(q, 1) == 0x4405)) {
+        se(ponteiro_valido(cpu_arg(q, 2), 16) == 0) {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+            retorne;
+        }
+        longo* arg = (longo*)cpu_arg(q, 2);
+        se(ponteiro_valido(arg[1], 512) == 0) {
+            cpu_def_ret(q, ERRO_ARG_INVALIDO);
+            retorne;
+        }
+        se(cpu_arg(q, 1) == 0x4404) {
+            cpu_def_ret(q, atualizacao_gravar(arg[0], (byte*)arg[1]));
+        } senao {
+            cpu_def_ret(q, atualizacao_ler(arg[0], (byte*)arg[1]));
+        }
         retorne;
     }
     se(num == CHAMADA_CONTROLAR) {

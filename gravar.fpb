@@ -1,6 +1,7 @@
 // gravar.fpb
-// grava no cartão: ~/neon/allwinner.bin no setor 16, neon.dtb no 100, kernel.bin no 512 e depois modulos.tar e programas.tar. Zera o setor 90. A saída vai para ~/neon/gravar.log
+// grava no cartão: ~/neon/allwinner.bin no setor 16, neon.dtb no 100, sistema.esp no KERNEL_SETOR. Zera o setor 90. A saída vai para ~/neon/gravar.log
 #incluir "cartao.fpb"
+#incluir "plataforma.fpb"
 
 // 64 setores: o SPL não pode chegar no setor 90
 estatico byte[32768] spl;
@@ -8,22 +9,28 @@ estatico byte[32768] lido;
 estatico byte[512] mbr;
 estatico byte[512] zeros;
 estatico byte[4096] arvore;
-estatico byte[1048576] nucleo;
-estatico byte[524288] conferido;
-estatico byte[262144] modulos;
-estatico byte[2097152] programas;
+estatico byte[4194304] sistema;
+estatico byte[32768] conferido;
 
 // bytes lidos, ou 0 se não existe, está vazio ou não cabe
 longo carregar_arquivo(car* caminho, byte* destino, longo max) {
-    longo f = fopen(caminho, "rb");
-    se(f == 0) {
+    Arquivo* a = Arquivo.abrir(caminho);
+    se(a == nulo) {
         retorne 0;
     }
-    longo n = fread(destino, 1L, max, f);
-    byte[1] sobra;
-    longo resto = fread(sobra, 1L, 1L, f);
-    fclose(f);
-    retorne (resto == 0) ? n : 0;
+    longo n = a.tam();
+    longo lidos = 0;
+    enquanto(n <= max && lidos < n) {
+        longo r = a.ler(destino + lidos, n - lidos);
+        se(r <= 0) {
+            n = 0;
+        } senao {
+            lidos = lidos + r;
+        }
+    }
+    a.fechar();
+    apagar a;
+    retorne (n > 0 && n <= max) ? n : 0;
 }
 
 // grava e confere, 64 setores por vez. 0 = ok
@@ -45,47 +52,29 @@ int gravar_conferir(longo setor, longo n, byte* dados) {
 }
 
 car* executar(car* fd) {
-    longo f = fopen("/data/data/com.termux/files/home/neon/allwinner.bin", "rb");
-    se(f == 0) {
-        retorne "sem allwinner.bin";
-    }
-    longo n = fread(spl, 1L, 32768L, f);
-    byte[1] sobra;
-    longo resto = fread(sobra, 1L, 1L, f);
-    fclose(f);
+    longo n = carregar_arquivo("/data/data/com.termux/files/home/neon/allwinner.bin", spl, 32768L);
     car* marca = "eGON.BT0";
-    int valido = (n >= 512 && n % 512 == 0 && resto == 0) ? 1 : 0;
+    int valido = (n >= 512 && n % 512 == 0) ? 1 : 0;
     por(int i = 0; i < 8; i++) {
         se(spl[4 + i] != marca[i]) {
             valido = 0;
         }
     }
     se(valido == 0) {
-        retorne "SPL invalido ou grande demais";
+        retorne "SPL ausente, invalido ou grande demais";
     }
 
     longo n_arvore = carregar_arquivo("/data/data/com.termux/files/home/neon/neon.dtb", arvore, 4096L);
     se(n_arvore == 0) {
         retorne "sem neon.dtb";
     }
-    longo n_nucleo = carregar_arquivo("/data/data/com.termux/files/home/neon/kernel.bin", nucleo, 1048576L);
-    se(n_nucleo == 0) {
-        retorne "sem kernel.bin ou grande demais";
+    // kernel, módulos e programas já montados pelo Makefile, com CRC, tamanho e sequência
+    longo n_sistema = carregar_arquivo("/data/data/com.termux/files/home/neon/sistema.esp", sistema, ESPACO_SETORES * 512L);
+    se(n_sistema == 0) {
+        retorne "sem sistema.esp ou grande demais";
     }
-
-    longo n_modulos = carregar_arquivo("/data/data/com.termux/files/home/neon/modulos.tar", modulos, 262144L);
-    se(n_modulos == 0) {
-        retorne "sem modulos.tar ou grande demais";
-    }
-    longo n_programas = carregar_arquivo("/data/data/com.termux/files/home/neon/programas.tar", programas, 2097152L);
-    se(n_programas == 0) {
-        retorne "sem programas.tar ou grande demais";
-    }
-    // mesma ordem do disco.img: kernel, módulos e programas
-    longo setor_modulos = 512 + (n_nucleo + 511) / 512;
-    longo setor_programas = setor_modulos + n_modulos / 512;
     // primeiro setor depois de tudo
-    longo fim = setor_programas + (n_programas + 511) / 512;
+    longo fim = KERNEL_SETOR + (n_sistema + 511) / 512;
 
     car* erro = abrir_cartao(fd);
     se(erro != nulo) {
@@ -132,21 +121,15 @@ car* executar(car* fd) {
     se(gravar_conferir(100L, n_arvore, arvore) != 0) {
         retorne "gravacao da arvore";
     }
-    se(gravar_conferir(512L, n_nucleo, nucleo) != 0) {
-        retorne "gravacao do kernel";
-    }
-    se(gravar_conferir(setor_modulos, n_modulos, modulos) != 0) {
-        retorne "gravacao dos modulos";
-    }
-    se(gravar_conferir(setor_programas, n_programas, programas) != 0) {
-        retorne "gravacao dos programas";
+    se(gravar_conferir(KERNEL_SETOR, n_sistema, sistema) != 0) {
+        retorne "gravacao do sistema";
     }
     retorne nulo;
 }
 
 nulo inicio(int argc, car** argv) {
-    registro = fopen("/data/data/com.termux/files/home/neon/gravar.log", "w");
-    se(registro == 0) {
+    registro = Arquivo.criar("/data/data/com.termux/files/home/neon/gravar.log");
+    se(registro == nulo) {
         retorne;
     }
     car* erro = (argc < 2) ? "use pelo termux-usb" : executar(argv[1]);
@@ -155,7 +138,8 @@ nulo inicio(int argc, car** argv) {
         dizer(erro);
         dizer("\n");
     } senao {
-        dizer("SPL, arvore, kernel e programas: gravado e conferido\n");
+        dizer("SPL, arvore e sistema: gravado e conferido\n");
     }
-    fclose(registro);
+    registro.fechar();
+    apagar registro;
 }

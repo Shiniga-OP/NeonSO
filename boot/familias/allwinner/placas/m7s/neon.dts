@@ -15,6 +15,19 @@
         reg = <0x01c81000 0x1000>, <0x01c82000 0x2000>;
     };
 
+    // chip de energia AXP223, pelo barramento RSB
+    rsb@1f03400 {
+        compatible = "allwinner,sun8i-a23-rsb";
+        reg = <0x01f03400 0x400>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        pmic@3a3 {
+            compatible = "x-powers,axp223";
+            reg = <0x3a3>;
+        };
+    };
+
     mmc@1c0f000 {
         compatible = "allwinner,sun7i-a20-mmc";
         reg = <0x01c0f000 0x1000>;
@@ -31,11 +44,28 @@
             compatible = "silead,gsl1680";
             reg = <0x40>;
             pino-ph = <1>;
-            touchscreen-size-x = <960>;
+            toque-min-x = <(-2)>;
+            touchscreen-size-x = <948>;
+            toque-min-y = <14>;
+            touchscreen-size-y = <619>;
             inverter-x = <0>;
             inverter-y = <1>;
-            ajuste-y = <48>;
+            ajuste-y = <0>;
         };
+    };
+
+    // motor de exibição e TCON0, com o painel de 800x480
+    display-engine@1e60000 {
+        compatible = "allwinner,sun8i-a33-display-engine";
+        reg = <0x01e60000 0x10000>, <0x01c0c000 0x1000>;
+        width = <800>;
+        height = <480>;
+        tcon0 = <0x800001e0>;
+        relogio = <0xf0000006>;
+        ativo = <0x031f01df>;
+        horizontal = <0x041e0057>;
+        vertical = <0x041a001f>;
+        pll3 = <0x81004107>;
     };
 
     framebuffer@41000000 {

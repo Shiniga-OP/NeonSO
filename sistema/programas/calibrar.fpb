@@ -1,0 +1,144 @@
+// sistema/programas/calibrar.fpb
+// quatro alvos, um toque em cada. Calcula os valores do toque para o neon.dts
+// as contas desfazem a configuração atual: size-x 960, size-y 480, min 0, inverter-y 1, ajuste-y 48
+#incluir "../biblis/grafico.fpb"
+
+estatico longo ponteiro;
+
+// espera um toque completo e devolve a última posição com o dedo na tela
+nulo esperar_toque(int* pos) {
+    longo[4] estado = { 0, 0, 0, 0 };
+    longo[2] espera = { 0, 20000000 };
+    int apertado = 0;
+    enquanto(1 == 1) {
+        longo erro = #chamada_sistema 26, ponteiro, 0x5001, estado;
+        se(erro == 0) {
+            se((int)estado[2] == 1) {
+                apertado = 1;
+                pos[0] = (int)estado[0];
+                pos[1] = (int)estado[1];
+            } senao se(apertado == 1) {
+                retorne;
+            }
+        }
+        #chamada_sistema 14, espera, 0;
+    }
+}
+
+nulo escrever_valor(car* nome, int v, int linha) {
+    car[48] t;
+    int n = 0;
+    enquanto(nome[n] != 0) {
+        t[n] = nome[n];
+        n++;
+    }
+    t[n++] = ' ';
+    t[n++] = '=';
+    t[n++] = ' ';
+    t[n++] = '<';
+    // número negativo no .dts vai entre parênteses
+    int negativo = (v < 0) ? 1 : 0;
+    se(negativo == 1) {
+        t[n++] = '(';
+        t[n++] = '-';
+        v = -v;
+    }
+    car[12] digitos;
+    int d = 0;
+    digitos[d++] = (car)('0' + v % 10);
+    enquanto(v >= 10) {
+        v = v / 10;
+        digitos[d++] = (car)('0' + v % 10);
+    }
+    enquanto(d > 0) {
+        t[n++] = digitos[--d];
+    }
+    se(negativo == 1) {
+        t[n++] = ')';
+    }
+    t[n++] = '>';
+    t[n++] = ';';
+    t[n] = 0;
+    graf_texto(t, 40, linha, 2, cor_texto_titulo);
+}
+
+nulo inicio() {
+    se(graf_iniciar() != 0) {
+        retorne;
+    }
+    ponteiro = #chamada_sistema 6, -100, "/disp/ponteiro", 2;
+    se(ponteiro < 0) {
+        graf_fechar();
+        retorne;
+    }
+    // esconde o teclado, como o area faz
+    longo teclado = #chamada_sistema 6, -100, "/disp/teclado", 2;
+    longo[4] arg = { 0, 0, 0, 0 };
+    se(teclado >= 0) {
+        #chamada_sistema 26, teclado, 0x4B01, arg;
+    }
+
+    // alvos a 10% das laterais e 15% de cima e de baixo
+    int esq = graf_largura / 10;
+    int dir = graf_largura - esq;
+    int cima = graf_altura * 15 / 100;
+    int baixo = graf_altura - cima;
+    int cru_esq = 0;
+    int cru_dir = 0;
+    int cru_cima = 0;
+    int cru_baixo = 0;
+    int[2] pos;
+    por(int i = 0; i < 4; i++) {
+        int x = ((i & 1) == 0) ? esq : dir;
+        int y = (i < 2) ? cima : baixo;
+        graf_retangulo(0, 0, graf_largura, graf_altura, cor_fundo);
+        graf_retangulo(x - 20, y - 1, 41, 3, cor_texto_titulo);
+        graf_retangulo(x - 1, y - 20, 3, 41, cor_texto_titulo);
+        graf_atualizar();
+        esperar_toque(pos);
+        // volta da posição na tela para o valor do chip
+        int cru_x = pos[0] * 960 / graf_largura;
+        int cru_y = graf_altura - 1 + 48 - pos[1];
+        se((i & 1) == 0) {
+            cru_esq += cru_x;
+        } senao {
+            cru_dir += cru_x;
+        }
+        se(i < 2) {
+            cru_cima += cru_y;
+        } senao {
+            cru_baixo += cru_y;
+        }
+    }
+    cru_esq /= 2;
+    cru_dir /= 2;
+    cru_cima /= 2;
+    cru_baixo /= 2;
+
+    graf_retangulo(0, 0, graf_largura, graf_altura, cor_fundo);
+    se(cru_dir - cru_esq < 100 || cru_cima - cru_baixo < 100) {
+        graf_texto("Toques errados, rode de novo", 40, 40, 2, cor_texto_titulo);
+    } senao {
+        int faixa_x = (cru_dir - cru_esq) * graf_largura / (dir - esq);
+        int faixa_y = (cru_cima - cru_baixo) * graf_altura / (baixo - cima);
+        int min_x = cru_esq - esq * faixa_x / graf_largura;
+        // o Y é invertido: o alvo de baixo tem o menor valor
+        int min_y = cru_baixo - (graf_altura - 1 - baixo) * faixa_y / graf_altura;
+        escrever_valor("toque-min-x", min_x, 40);
+        escrever_valor("touchscreen-size-x", min_x + faixa_x, 80);
+        escrever_valor("toque-min-y", min_y, 120);
+        escrever_valor("touchscreen-size-y", min_y + faixa_y, 160);
+        escrever_valor("ajuste-y", 0, 200);
+    }
+    graf_texto("Toque para sair", 40, 260, 2, cor_texto_titulo);
+    graf_atualizar();
+    esperar_toque(pos);
+    #chamada_sistema 7, ponteiro;
+    graf_fechar();
+    // depois de limpar a tela, devolve o teclado
+    arg[0] = 1;
+    se(teclado >= 0) {
+        #chamada_sistema 26, teclado, 0x4B01, arg;
+        #chamada_sistema 7, teclado;
+    }
+}

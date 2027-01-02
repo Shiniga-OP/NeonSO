@@ -12,6 +12,16 @@
     #incluir "../cpu/arm64/mmu_arm64.fpb"
 #sefim
 
+// teste: limpa e invalida o cache de um trecho
+nulo limpar_cache(longo e, longo tam) {
+    #se(__ARM32__)
+        por(longo c = e & -64L; c < e + tam; c = c + 64) {
+            #escrever_reg<"p15, 0, r0, c7, c14, 1", c>;
+        }
+        #instrucao<BARREIRA_DADOS>;
+    #sefim
+}
+
 #classe Quadrobuffer herda Video {
     // endereço físico da tela
     longo fisico;
@@ -79,6 +89,7 @@
         por(int j = y; j < y + a; j++) {
             int* origem = (int*)(quadro_obter() + (longo)j * BYTES_LINHA + (longo)x * 4);
             longo linha = destino + (longo)j * passo + (longo)x * bytes_pixel;
+            limpar_cache((longo)origem, (longo)l * 4);
             se(bytes_pixel == 2) {
                 curto* saida16 = (curto*)linha;
                 por(int i = 0; i < l; i++) {
@@ -95,6 +106,7 @@
                     saida32[i] = p;
                 }
             }
+            limpar_cache(linha, (longo)l * bytes_pixel);
         }
         retorne 0;
     }

@@ -104,6 +104,8 @@ nulo executar_programa(longo* q) {
     entregar_args(bloco);
     paginas_liberar(p.bloco);
     p.bloco = bloco;
+    // o programa novo não herda o que o antigo mapeou
+    mmu_espaco_soltar_compart(p.espaco);
     mapear_bloco(p);
     preparar_inicio(p);
     restaurar_contexto(q);

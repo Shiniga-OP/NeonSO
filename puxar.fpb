@@ -1,0 +1,46 @@
+// puxar.fpb
+// traz a cópia da NAND do setor 20000 do cartão pra ~/neon/nand.bin. A saída vai para ~/neon/puxar.log
+#incluir "cartao.fpb"
+
+// 1280 páginas de 36 setores
+#macro TOTAL 46080 #macrofim
+
+estatico byte[32768] dados;
+
+car* executar(car* fd) {
+    car* erro = abrir_cartao(fd);
+    se(erro != nulo) {
+        retorne erro;
+    }
+    Arquivo* a = Arquivo.criar("/data/data/com.termux/files/home/neon/nand.bin");
+    se(a == nulo) {
+        retorne "criar nand.bin";
+    }
+    por(int i = 0; i < TOTAL && erro == nulo; i = i + 64) {
+        se(setores(0x28, 20000L + i, 64, dados) != 0) {
+            erro = "leitura";
+        } senao se(!a.escrever(dados, 32768L)) {
+            erro = "gravar nand.bin";
+        }
+    }
+    a.fechar();
+    apagar a;
+    retorne erro;
+}
+
+nulo inicio(int argc, car** argv) {
+    registro = Arquivo.criar("/data/data/com.termux/files/home/neon/puxar.log");
+    se(registro == nulo) {
+        retorne;
+    }
+    car* erro = (argc < 2) ? "use pelo termux-usb" : executar(argv[1]);
+    se(erro != nulo) {
+        dizer("ERRO: ");
+        dizer(erro);
+        dizer("\n");
+    } senao {
+        dizer("nand.bin salvo\n");
+    }
+    registro.fechar();
+    apagar registro;
+}

@@ -1,0 +1,64 @@
+// nucleo/drivers/allwinner/rsb_sunxi.fpb
+// controlador RSB da Allwinner. Conta com o barramento já iniciado pelo bootloader
+#incluir "../rsb.fpb"
+#incluir "../controlador.fpb"
+
+#classe RsbSunxi herda Rsb {
+    longo base;
+
+    // comando: 0x8B = ler 1 byte, 0x4E = escrever 1 byte. 0 = ok
+    int transferir(int endereco, int registro, int comando) {
+        int* r = (int*)base;
+        // limpa o estado anterior
+        r[3] = 7;
+        // endereço do chip(0x30), registrador(0x10) e comando(0x2C)
+        r[12] = endereco << 16;
+        r[4] = registro;
+        r[11] = comando;
+        // começa a transferência
+        r[0] = r[0] | 0x80;
+        por(int i = 0; i < 100000; i++) {
+            int estado = r[3];
+            se((estado & 7) != 0) {
+                r[3] = estado;
+                retorne ((estado & 6) == 0) ? 0 : 1;
+            }
+        }
+        retorne 1;
+    }
+
+    @sobrepor
+    int ler(int endereco, int registro) {
+        se(este.transferir(endereco, registro, 0x8B) != 0) {
+            retorne -1;
+        }
+        int* r = (int*)base;
+        retorne r[7] & 255;
+    }
+
+    @sobrepor
+    int escrever(int endereco, int registro, int valor) {
+        int* r = (int*)base;
+        r[7] = valor;
+        retorne este.transferir(endereco, registro, 0x4E);
+    }
+}
+
+#classe ControladorRsbSunxi herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne dispositivo_e(d, "allwinner,sun8i-a23-rsb");
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        RsbSunxi* r = novo RsbSunxi;
+        r.base = d.base;
+        rsb_def(r);
+        retorne 0;
+    }
+}
+
+nulo rsb_sunxi_registrar() {
+    controlador_registrar(novo ControladorRsbSunxi);
+}

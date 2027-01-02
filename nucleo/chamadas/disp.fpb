@@ -11,6 +11,7 @@
 #incluir "../entrada/entrada_nucleo.fpb"
 #incluir "../../sistema/tela/texto.fpb"
 #incluir "../memoria/memoria.fpb"
+#incluir "../memoria/paginas.fpb"
 #incluir "chamadas_numeros.fpb"
 
 estatico final int DESCRITORES_MAX = 16;
@@ -248,6 +249,76 @@ nulo console_limpar() {
     }
 }
 
+// blocos de cada vaga. A primeira posição 0 = vaga livre
+estatico longo[64] compart_blocos;
+
+// solta a referência do objeto. Os blocos ainda mapeados continuam até o último processo sair
+nulo compart_liberar(longo vaga) {
+    int ini = (int)(vaga - 1) * 8;
+    por(int i = 0; i < 8; i++) {
+        se(compart_blocos[ini + i] != 0) {
+            paginas_liberar(compart_blocos[ini + i]);
+            compart_blocos[ini + i] = 0;
+        }
+    }
+}
+
+// ocupa uma vaga com "n" blocos de 2 MB. Devolve a vaga(1 a 8), ou erro negativo
+longo compart_criar(longo n) {
+    por(int v = 0; v < COMPART_VAGAS; v++) {
+        se(compart_blocos[v * 8] == 0) {
+            por(int i = 0; i < n; i++) {
+                longo bloco = paginas_alocar(9);
+                se(bloco == 0) {
+                    compart_liberar(v + 1);
+                    retorne ERRO_SEM_MEMORIA;
+                }
+                compart_blocos[v * 8 + i] = bloco;
+            }
+            retorne v + 1;
+        }
+    }
+    retorne ERRO_SEM_MEMORIA;
+}
+
+// /disp/memoria: o tamanho é decidido no primeiro mapear
+#classe DispMemoria herda Disp {
+    longo vaga;
+    longo blocos;
+
+    @sobrepor
+    longo mapear(longo espaco, longo tam) {
+        se(tam <= 0 || tam > COMPART_VAGA) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        longo n = (tam + 0x1FFFFFL) >> 21;
+        se(vaga == 0) {
+            longo nova = compart_criar(n);
+            se(nova < 0) {
+                retorne nova;
+            }
+            vaga = nova;
+            blocos = n;
+        }
+        se(n > blocos) {
+            retorne ERRO_ARG_INVALIDO;
+        }
+        int ini = (int)(vaga - 1) * 8;
+        por(int i = 0; i < 8; i++) {
+            mmu_espaco_def_compart(espaco, ini + i, compart_blocos[ini + i]);
+        }
+        mmu_espaco_usar(espaco);
+        retorne COMPART_INICIO + (vaga - 1) * COMPART_VAGA;
+    }
+
+    @sobrepor
+    nulo liberar() {
+        se(vaga != 0) {
+            compart_liberar(vaga);
+        }
+    }
+}
+
 nulo disp_destruir(Disp* d) {
     d.liberar();
     mliberar((nulo*)d);
@@ -323,6 +394,8 @@ longo disp_abrir(longo* tab, car* nome) {
         d = novo DispTeclado;
     } senao se(texcomp(nome, "/disp/ponteiro") == 1) {
         d = novo DispPonteiro;
+    } senao se(texcomp(nome, "/disp/memoria") == 1) {
+        d = novo DispMemoria;
     } senao {
         retorne ERRO_NAO_EXISTE;
     }

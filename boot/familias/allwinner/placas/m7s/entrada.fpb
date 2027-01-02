@@ -1,0 +1,5 @@
+// boot/familias/allwinner/placas/m7s/entrada.fpb
+#incluir "../../chips/a33/relogios.fpb"
+#incluir "../../chips/a33/ram.fpb"
+#incluir "placa.fpb"
+#incluir "../../comum/partida.fpb"

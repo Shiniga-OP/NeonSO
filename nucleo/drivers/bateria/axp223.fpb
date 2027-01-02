@@ -1,0 +1,43 @@
+// nucleo/drivers/bateria/axp223.fpb
+// chip de energia AXP223. Fala pelo barramento que houver, sem saber de quem é
+#incluir "../bateria.fpb"
+#incluir "../rsb.fpb"
+#incluir "../dtb.fpb"
+#incluir "../energia.fpb"
+
+// endereço que o bootloader deu ao chip no RSB
+#macro AXP223_ENDERECO 0x2D #macrofim
+
+#classe Axp223 herda Bateria {
+    @sobrepor
+    int percentual() {
+        // 0xB9: bit 7 = leitura válida, bits 0 a 6 = carga
+        int v = rsb_principal.ler(AXP223_ENDERECO, 0xB9);
+        se(v < 0 || (v & 0x80) == 0) {
+            retorne -1;
+        }
+        retorne v & 0x7F;
+    }
+}
+
+#classe Axp223Desligador herda Desligador {
+    @sobrepor
+    nulo desligar() {
+        // 0x32: bit 7 corta todas as saídas
+        int v = rsb_principal.ler(AXP223_ENDERECO, 0x32);
+        se(v < 0 || rsb_principal.escrever(AXP223_ENDERECO, 0x32, v | 0x80) != 0) {
+            retorne;
+        }
+        // espera a energia cair
+        por(int i = 0; i < 10000000; i++) {
+        }
+    }
+}
+
+// chamar depois de ligar os controladores
+nulo axp223_iniciar() {
+    se(rsb_principal != nulo && dtb_valor("x-powers,axp223", "reg", -1) != -1) {
+        bateria_def(novo Axp223);
+        desligador_def(novo Axp223Desligador);
+    }
+}

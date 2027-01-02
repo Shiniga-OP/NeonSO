@@ -1,50 +1,14 @@
-// boot/familias/allwinner/entrada.fpb
-// roda da SRAM: liga relógios, RAM e tela, testa a RAM, carrega a árvore e o kernel do cartão e salta.
-// O resultado fica em 0x40 e no setor 62:
-// etapa(1 entrou, 2 relógios, 3 RAM, 4 tela, 5 salto), número do chip, RAM em MB e exceção(0xFFFFFFFF = houve)
-#incluir "chips/a33.fpb"
-#incluir "ram.fpb"
+// boot/familias/allwinner/comum/partida.fpb
+// sequência de partida da família. A entrada da placa inclui o chip e a placa antes deste
+#incluir "../../../carregador/operacoes.fpb"
+#incluir "../../../../plataforma.fpb"
 #incluir "sd.fpb"
-#incluir "axp223.fpb"
 #incluir "tela.fpb"
 
 #macro ARVORE_SETOR 100L #macrofim
 #macro ARVORE_DESTINO 0x40000000L #macrofim
-#macro NUCLEO_SETOR 512L #macrofim
+#macro NUCLEO_SETOR ((int)KERNEL_SETOR) #macrofim
 #macro NUCLEO_DESTINO 0x40200000L #macrofim
-
-longo chip_numero() {
-    int* versao = (int*)0x01C00024L;
-    int antes = versao[0];
-    versao[0] = antes | 0x8000;
-    longo numero = (versao[0] >> 16) & 0xFFFF;
-    versao[0] = antes;
-    retorne numero;
-}
-
-// amostra um endereço a cada 64 KB da RAM toda, e cada palavra do MB do kernel. 0 = ok
-int ram_testar(longo tam) {
-    por(longo e = 0; e < tam; e = e + 0x10000L) {
-        int* p = (int*)(0x40000000L + e);
-        p[0] = (int)(0x40000000L + e) ^ 0x5A5A5A5A;
-    }
-    por(longo e = 0; e < tam; e = e + 0x10000L) {
-        int* p = (int*)(0x40000000L + e);
-        se(p[0] != ((int)(0x40000000L + e) ^ 0x5A5A5A5A)) {
-            retorne 1;
-        }
-    }
-    int* bloco = (int*)NUCLEO_DESTINO;
-    por(int i = 0; i < 262144; i++) {
-        bloco[i] = i ^ 0x5A5A5A5A;
-    }
-    por(int i = 0; i < 262144; i++) {
-        se(bloco[i] != (i ^ 0x5A5A5A5A)) {
-            retorne 1;
-        }
-    }
-    retorne 0;
-}
 
 // o tar dos módulos vem depois do kernel no cartão, e vai pra primeira página depois dele na RAM.
 // lê até o bloco que não é um cabeçalho, que o kernel usa como fim. 0 = ok
@@ -108,6 +72,8 @@ int carregar_do_cartao() {
     se(sd_ler_setores(alta, NUCLEO_SETOR, (tam + 511) / 512, NUCLEO_DESTINO) != 0) {
         retorne 6;
     }
+    // o kernel acha os programas no disco a partir daqui(h[5])
+    cabecalho[5] = NUCLEO_SETOR;
     se(carregar_modulos(alta, tam) != 0) {
         retorne 7;
     }
@@ -125,59 +91,35 @@ nulo saltar(longo entrada) {
     #instrucao<BARREIRA_DADOS>;
     #instrucao<BARREIRA_INST>;
     nulo* kernel = @(entrada);
-    kernel();
+    // teste: tela branca logo antes do salto
+    tela_retangulo(0, 0, TELA_LARGURA, TELA_ALTURA, (int)0xFFFFFFFFL);
+    #instrucao<BARREIRA_DADOS>;
+    // o endereço da árvore vai no r0
+    kernel((int)ARVORE_DESTINO);
 }
 
 nulo inicio() {
-    int* resultado = (int*)0x40L;
-    resultado[0] = 1;
-    resultado[1] = 0;
-    resultado[2] = 0;
-    resultado[3] = 0;
-    longo chip = chip_numero();
-    resultado[1] = (int)chip;
-    sd_anotar(resultado);
-    se(chip != 0x1667L) {
+    chip_relogios();
+    se(ram_iniciar(RAM_RELOGIO, RAM_ZQ) == 0) {
         retorne;
     }
-    a33_relogios();
-    resultado[0] = 2;
-    sd_anotar(resultado);
-    longo tam = ram_iniciar(360L, 15291L);
-    resultado[2] = (int)(tam >> 20);
-    resultado[0] = 3;
-    sd_anotar(resultado);
-    se(tam == 0) {
-        retorne;
-    }
-    // antes de desenhar, porque o teste passa pelo quadro da tela
-    int erro = ram_testar(tam);
     int[4] energia;
-    energia_ligar(energia);
-    // fundo preto com faixa azul: carregando
-    tela_retangulo(0, 0, 800, 480, (int)0xFF000000L);
-    tela_retangulo(0, 0, 800, 240, (int)0xFF0000FFL);
+    placa_energia(energia);
+    tela_retangulo(0, 0, TELA_LARGURA, TELA_ALTURA, (int)0xFF000000L);
+    tela_retangulo(0, 0, TELA_LARGURA, TELA_ALTURA / 2, (int)0xFF0000FFL);
     tela_ligar();
-    resultado[0] = 4;
-    sd_anotar(resultado, energia);
 
-    se(erro != 0) {
-        erro = 1;
-    } senao {
-        erro = carregar_do_cartao();
-    }
+    int erro = carregar_do_cartao();
     se(erro != 0) {
         // faixa vermelha e um quadrado branco por número do erro
-        tela_retangulo(0, 0, 800, 240, (int)0xFFFF0000L);
+        tela_retangulo(0, 0, TELA_LARGURA, TELA_ALTURA / 2, (int)0xFFFF0000L);
         por(int i = 0; i < erro; i++) {
             tela_retangulo(100 + i * 100, 90, 60, 60, (int)0xFFFFFFFFL);
         }
         retorne;
     }
-    resultado[0] = 5;
-    sd_anotar(resultado, energia);
     // faixa verde: daqui em diante a tela é do kernel
-    tela_retangulo(0, 0, 800, 240, (int)0xFF00FF00L);
+    tela_retangulo(0, 0, TELA_LARGURA, TELA_ALTURA / 2, (int)0xFF00FF00L);
     int* cabecalho = (int*)NUCLEO_DESTINO;
     saltar((longo)cabecalho[2] & 0xFFFFFFFFL);
 }

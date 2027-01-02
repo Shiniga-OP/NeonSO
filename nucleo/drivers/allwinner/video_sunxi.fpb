@@ -1,0 +1,290 @@
+// nucleo/drivers/allwinner/video_sunxi.fpb
+// motor de exibição e TCON0 do A33, LCD paralelo, dois quadros com troca no retraço
+// adaptado do U-Boot(sunxi_display.c e lcdc.c, GPL-2.0+)
+#incluir "../../../plataforma.fpb"
+
+#macro CCM_FISICO 0x01C20000L #macrofim
+#macro PIO_FISICO 0x01C20800L #macrofim
+#macro NO_TELA "allwinner,sun8i-a33-display-engine" #macrofim
+
+// do kernel, sem corpo
+nulo escrever_tex(car* t);
+nulo* malocar(longo tam);
+nulo memoria_iniciar();
+longo paginas_reservar(longo tam);
+longo paginas_alocar(int ordem);
+longo para_fisico(longo e);
+longo mmu_mapear_dispositivo(longo fisico);
+nulo mmu_sem_cache(longo endereco, longo tam);
+longo cpu_contador();
+longo cpu_frequencia();
+nulo controlador_registrar(Controlador* c);
+int dispositivo_e(Dispositivo* d, car* compativel);
+int dtb_valor(car* compativel, car* nome, int padrao);
+longo quadro_obter();
+nulo video_def(Video* v);
+Video* video_procurar();
+nulo video_def_tamanho(int l, int a);
+nulo video_def_quadro(longo e);
+
+// mesmos campos e métodos, na mesma ordem do kernel
+#classe Dispositivo {
+    car* compativel;
+    longo compativel_tam;
+    longo base;
+    longo base2;
+    int ligado;
+    Dispositivo* prox;
+}
+
+#classe Controlador {
+    Controlador* prox;
+    int serve(Dispositivo* d);
+    int ligar(Dispositivo* d);
+}
+
+#classe Video {
+    int iniciar();
+    int att_area(int x, int y, int l, int a);
+}
+
+nulo reg_def(longo e, longo v) {
+    int* r = (int*)e;
+    r[0] = (int)v;
+}
+
+// apaga os bits de "limpar" e liga os de "def"
+nulo reg_trocar(longo e, longo limpar, longo def) {
+    int* r = (int*)e;
+    r[0] = (int)(((longo)r[0] & (limpar ^ 0xFFFFFFFFL)) | def);
+}
+
+nulo esperar_us(longo us) {
+    longo fim = cpu_contador() + cpu_frequencia() * us / 1000000;
+    enquanto(cpu_contador() < fim) {
+    }
+}
+
+longo propriedade(car* nome) {
+    retorne (longo)dtb_valor(NO_TELA, nome, 0) & 0xFFFFFFFFL;
+}
+
+// teste: limpa e invalida o cache de um trecho
+nulo limpar_cache(longo e, longo tam) {
+    #se(__ARM32__)
+        por(longo c = e & -64L; c < e + tam; c = c + 64) {
+            #escrever_reg<"p15, 0, r0, c7, c14, 1", c>;
+        }
+        #instrucao<BARREIRA_DADOS>;
+    #sefim
+}
+
+#classe VideoSunxi herda Video {
+    longo motor_fisico;
+    longo lcd_fisico;
+    longo motor;
+    longo lcd;
+    longo ccm;
+    longo pio;
+    longo[2] tela;
+    int largura;
+    int altura;
+    // quadro escondido
+    int atras;
+    // último retângulo copiado, que ainda falta no quadro escondido
+    int ant_x;
+    int ant_y;
+    int ant_l;
+    int ant_a;
+
+    VideoSunxi(longo m, longo t) {
+        motor_fisico = m;
+        lcd_fisico = t;
+    }
+
+    // um bloco de 2 MB sem cache, preto. 0 = sem memória
+    @unico
+    longo criar_tela() {
+        longo bloco = paginas_alocar(9);
+        se(bloco == 0) {
+            retorne 0;
+        }
+        int* pixels = (int*)bloco;
+        por(int i = 0; i < largura * altura; i++) {
+            pixels[i] = (int)0xFF000000L;
+        }
+        // o que ficou no cache não pode cair na tela depois
+        limpar_cache(bloco, 0x200000L);
+        mmu_sem_cache(bloco, 0x200000L);
+        retorne bloco;
+    }
+
+    @unico
+    nulo ligar_tela() {
+        // motor de exibição: reset, relógio e acesso à RAM
+        reg_trocar(ccm + 0x2C4, 0L, 0x1000L);
+        reg_trocar(ccm + 0x64, 0L, 0x1000L);
+        reg_trocar(ccm + 0x100, 0L, 0x04000000L);
+        reg_def(ccm + 0x104, 0x82000003L);
+        por(longo r = 0x800; r < 0x1000; r = r + 4) {
+            reg_def(motor + r, 0L);
+        }
+        reg_trocar(motor + 0x800, 0L, 0x1L);
+
+        // TCON: reset, relógio e tudo desligado
+        reg_trocar(ccm + 0x2C4, 0L, 0x10L);
+        reg_trocar(ccm + 0x64, 0L, 0x10L);
+        reg_def(lcd, 0L);
+        reg_def(lcd + 0x04, 0L);
+        reg_trocar(lcd + 0x44, 0xF0000000L, 0L);
+        reg_def(lcd + 0x8C, 0xFFFFFFFFL);
+        reg_def(lcd + 0xF4, 0xFFFFFFFFL);
+
+        // SAT e DRC precisam de relógio mesmo sem uso
+        reg_trocar(ccm + 0x2C4, 0L, 0x06000000L);
+        reg_def(ccm + 0x180, 0x82000003L);
+
+        // camada 0 de 32 bits. O endereço é em bits, a partir do começo da RAM
+        longo tamanho = ((longo)(altura - 1) << 16) | (longo)(largura - 1);
+        reg_def(motor + 0x808, tamanho);
+        reg_def(motor + 0x810, tamanho);
+        reg_def(motor + 0x840, (longo)largura * 32);
+        reg_def(motor + 0x850, (para_fisico(tela[0]) - RAM_INICIO) << 3);
+        reg_def(motor + 0x860, 0L);
+        reg_def(motor + 0x8A0, 0x900L);
+        reg_trocar(motor + 0x800, 0L, 0x100L);
+
+        // PD0 a PD27 no LCD
+        reg_def(pio + 0x6C, 0x22222222L);
+        reg_def(pio + 0x70, 0x22222222L);
+        reg_def(pio + 0x74, 0x22222222L);
+        reg_trocar(pio + 0x78, 0xFFFFL, 0x2222L);
+
+        // relógio dos pixels
+        reg_def(ccm + 0x10, propriedade("pll3"));
+        esperar_us(1000);
+        reg_def(ccm + 0x118, 0x80000000L);
+
+        reg_trocar(lcd, 0x1L, 0L);
+        reg_def(lcd + 0x40, propriedade("tcon0"));
+        reg_def(lcd + 0x44, propriedade("relogio"));
+        reg_def(lcd + 0x48, propriedade("ativo"));
+        reg_def(lcd + 0x4C, propriedade("horizontal"));
+        reg_def(lcd + 0x50, propriedade("vertical"));
+        reg_def(lcd + 0x54, 0L);
+        reg_def(lcd + 0x58, 0L);
+        reg_def(lcd + 0x60, 0L);
+
+        // 18 bits na tela, com pontilhado
+        por(longo r = 0x14; r < 0x2C; r = r + 4) {
+            reg_def(lcd + r, 0x11111111L);
+        }
+        reg_def(lcd + 0x2C, 0x01010000L);
+        reg_def(lcd + 0x30, 0x15151111L);
+        reg_def(lcd + 0x34, 0x57575555L);
+        reg_def(lcd + 0x38, 0x7F7F7777L);
+        reg_def(lcd + 0x10, 0x80000000L);
+        reg_def(lcd + 0x88, 0L);
+        reg_def(lcd + 0x8C, 0L);
+
+        // carrega a camada e começa
+        reg_trocar(motor + 0x870, 0L, 0x1L);
+        reg_trocar(motor + 0x800, 0L, 0x2L);
+        reg_trocar(lcd, 0L, 0x80000000L);
+    }
+
+    @unico
+    nulo copiar(longo saida, int x, int y, int l, int a) {
+        por(int j = y; j < y + a; j++) {
+            longo pos = ((longo)j * largura + x) * 4;
+            int* origem = (int*)(quadro_obter() + pos);
+            int* linha = (int*)(saida + pos);
+            limpar_cache((longo)origem, (longo)l * 4);
+            por(int i = 0; i < l; i++) {
+                linha[i] = origem[i];
+            }
+            limpar_cache((longo)linha, (longo)l * 4);
+        }
+    }
+
+    @sobrepor
+    int iniciar() {
+        largura = (int)propriedade("width");
+        altura = (int)propriedade("height");
+        se(largura < 8 || altura < 8 || (largura & 1) == 1 || (longo)largura * altura * 4 > 0x200000L) {
+            escrever_tex("[video]: tamanho inválido na árvore\n");
+            retorne 1;
+        }
+        motor = mmu_mapear_dispositivo(motor_fisico);
+        lcd = mmu_mapear_dispositivo(lcd_fisico);
+        ccm = mmu_mapear_dispositivo(CCM_FISICO);
+        pio = mmu_mapear_dispositivo(PIO_FISICO);
+        se(motor == 0 || lcd == 0 || ccm == 0 || pio == 0) {
+            retorne 1;
+        }
+        memoria_iniciar();
+        video_def_tamanho(largura, altura);
+        longo quadro = paginas_reservar((longo)largura * altura * 4);
+        tela[0] = criar_tela();
+        tela[1] = criar_tela();
+        se(quadro == 0 || tela[0] == 0 || tela[1] == 0) {
+            escrever_tex("[video]: sem memória pro quadro\n");
+            retorne 1;
+        }
+        video_def_quadro(quadro);
+        int* pixels = (int*)quadro;
+        por(int i = 0; i < largura * altura; i++) {
+            pixels[i] = (int)0xFF000000L;
+        }
+        atras = 1;
+        ant_x = 0;
+        ant_y = 0;
+        ant_l = 0;
+        ant_a = 0;
+        este.ligar_tela();
+        escrever_tex("[video]: tela inicializada\n");
+        retorne 0;
+    }
+
+    @sobrepor
+    int att_area(int x, int y, int l, int a) {
+        se(x < 0 || y < 0 || l < 0 || a < 0 || x > largura - l || y > altura - a) {
+            retorne 1;
+        }
+        int* carregar = (int*)(motor + 0x870);
+        // espera a troca anterior acontecer
+        por(int i = 0; i < 10000000 && (carregar[0] & 1) != 0; i++) {
+        }
+        copiar(tela[atras], ant_x, ant_y, ant_l, ant_a);
+        copiar(tela[atras], x, y, l, a);
+        reg_def(motor + 0x850, (para_fisico(tela[atras]) - RAM_INICIO) << 3);
+        carregar[0] = carregar[0] | 1;
+        atras = 1 - atras;
+        ant_x = x;
+        ant_y = y;
+        ant_l = l;
+        ant_a = a;
+        retorne 0;
+    }
+}
+
+#classe ControladorVideoSunxi herda Controlador {
+    @sobrepor
+    int serve(Dispositivo* d) {
+        retorne dispositivo_e(d, NO_TELA);
+    }
+
+    @sobrepor
+    int ligar(Dispositivo* d) {
+        se(video_procurar() != nulo) {
+            retorne 1;
+        }
+        video_def(novo VideoSunxi(d.base, d.base2));
+        retorne 0;
+    }
+}
+
+@exportar
+nulo video_sunxi_registrar() {
+    controlador_registrar(novo ControladorVideoSunxi);
+}

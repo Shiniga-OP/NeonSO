@@ -58,6 +58,10 @@ int escolher_processo() {
                 }
             }
         }
+        // ninguém pronto: dorme até a próxima batida do temporizador
+        se(vivos > 0) {
+            cpu_ociosa();
+        }
     }
     retorne -1;
 }

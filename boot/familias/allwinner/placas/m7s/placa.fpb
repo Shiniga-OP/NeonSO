@@ -1,0 +1,65 @@
+// boot/familias/allwinner/placas/m7s/placa.fpb
+// Multilaser M7S: tudo que muda de placa pra placa
+#incluir "../../../../carregador/operacoes.fpb"
+#incluir "../../comum/axp223.fpb"
+
+#macro RAM_RELOGIO 360L #macrofim
+#macro RAM_ZQ 15291L #macrofim
+
+#macro TELA_LARGURA 800 #macrofim
+#macro TELA_ALTURA 480 #macrofim
+#macro TELA_TAMANHO 0x01DF031FL #macrofim
+#macro TELA_TCON0 0x800001E0L #macrofim
+#macro TELA_RELOGIO 0xF0000006L #macrofim
+#macro TELA_ATIVO 0x031F01DFL #macrofim
+#macro TELA_H 0x041E0057L #macrofim
+#macro TELA_V 0x041A001FL #macrofim
+#macro TELA_PLL3 0x81004107L #macrofim
+// voltas do pausar, perto de 90 ms
+#macro TELA_ESPERA 100000 #macrofim
+
+// liga DC1SW, DLDO1 e LDO_IO1(toque), os dois LDO em 3,3 V
+// energia: erro(0 = ok), número do AXP, saídas antes e depois(registrador 0x12)
+nulo placa_energia(int* energia) {
+    energia[0] = 0;
+    energia[1] = -1;
+    energia[2] = -1;
+    energia[3] = -1;
+    se(rsb_iniciar() != 0) {
+        energia[0] = 1;
+        retorne;
+    }
+    energia[1] = axp_ler(0x03);
+    int saidas = axp_ler(0x12);
+    energia[2] = saidas;
+    se(saidas < 0) {
+        energia[0] = 2;
+        retorne;
+    }
+    se(axp_escrever(0x15, 26) != 0 || axp_escrever(0x12, saidas | 0x88) != 0) {
+        energia[0] = 3;
+        retorne;
+    }
+    // LDO_IO1: tensão no 0x93 e GPIO1 como LDO no 0x92
+    se(axp_escrever(0x93, 26) != 0 || axp_escrever(0x92, 0x03) != 0) {
+        energia[0] = 4;
+        retorne;
+    }
+    pausar(1000000);
+    energia[3] = axp_ler(0x12);
+}
+
+nulo placa_tela_energia() {
+    // PH0(brilho), PH6(luz) e PH7(energia da tela) como saída. PH0 é ativo em 0
+    reg_trocar(0x01C20800L + 0xFC, 0xFF00000FL, 0x11000001L);
+    reg_trocar(0x01C20800L + 0x10C, 0xC0L, 0x1L);
+    pausar(TELA_ESPERA);
+    reg_trocar(0x01C20800L + 0x10C, 0L, 0x80L);
+    pausar(TELA_ESPERA);
+}
+
+nulo placa_tela_luz() {
+    // só acende depois de alguns quadros
+    pausar(TELA_ESPERA);
+    reg_trocar(0x01C20800L + 0x10C, 0x1L, 0x40L);
+}

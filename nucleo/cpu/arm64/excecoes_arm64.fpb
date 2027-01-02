@@ -34,14 +34,14 @@ nulo caso_sincrona() {
     fatal("Exceção síncrona");
 }
 
-@excecao
-nulo caso_irq() {
+// reconhece e trata a interrupção pendente. Devolve o número dela, ou 1023 se não há
+int irq_atender() {
     int* c = (int*)gicc_base;
     int valor = c[GICC_RECONHECER];
     int id = valor & 0x3FF;
     // 1023: interrupção falsa, não precisa avisar o fim
     se(id == 1023) {
-        retorne;
+        retorne id;
     }
     se(id == TEMPORIZADOR_ID) {
         temporizador_tratar();
@@ -51,6 +51,25 @@ nulo caso_irq() {
         escrever_tex("\n");
     }
     c[GICC_FIM] = valor;
+    retorne id;
+}
+
+// para o processador até chegar uma interrupção. Roda com elas mascaradas:
+// o WFI acorda mesmo assim, e o tratamento é feito aqui
+nulo cpu_ociosa() {
+    se(gicc_base == 0) {
+        retorne;
+    }
+    #instrucao<ESPERAR_INT>;
+    irq_atender();
+}
+
+@excecao
+nulo caso_irq() {
+    int id = irq_atender();
+    se(id == 1023) {
+        retorne;
+    }
     // o tempo do processo acabou: troca, se a interrupção veio do EL0
     longo q = #ler_reg<QUADRO_EXCECAO>;
     longo* quadro = (longo*)q;

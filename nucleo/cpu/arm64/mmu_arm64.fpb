@@ -174,10 +174,55 @@ longo mmu_espaco_tem_quadro(longo espaco) {
     retorne 0;
 }
 
+// bloco compartilhado "i" visto neste espaço, ou 0
+longo mmu_espaco_obter_compart(longo espaco, int i) {
+    longo* t2 = mmu_espaco_l2(espaco);
+    longo v = t2[((COMPART_INICIO - RAM_INICIO) >> 21) + i];
+    // bit 6: acesso do usuário. Sem ele é a entrada só do núcleo
+    se((v & 0x40L) == 0) {
+        retorne 0;
+    }
+    retorne para_virtual(v & 0xFFFFFFE00000L);
+}
+
+// põe o bloco na posição "i" da janela, ou tira se for 0. Cada espaço segura uma referência
+nulo mmu_espaco_def_compart(longo espaco, int i, longo bloco) {
+    longo* t2 = mmu_espaco_l2(espaco);
+    int k = (int)((COMPART_INICIO - RAM_INICIO) >> 21) + i;
+    longo antigo = mmu_espaco_obter_compart(espaco, i);
+    se(bloco != 0) {
+        paginas_referenciar(bloco);
+        t2[k] = para_fisico(bloco) | 0x749L;
+    } senao {
+        t2[k] = tabela_l2[k];
+    }
+    se(antigo != 0) {
+        paginas_liberar(antigo);
+    }
+}
+
+nulo mmu_espaco_soltar_compart(longo espaco) {
+    por(int i = 0; i < COMPART_BLOCOS; i++) {
+        se(mmu_espaco_obter_compart(espaco, i) != 0) {
+            mmu_espaco_def_compart(espaco, i, 0);
+        }
+    }
+}
+
+nulo mmu_espaco_copiar_compart(longo origem, longo destino) {
+    por(int i = 0; i < COMPART_BLOCOS; i++) {
+        longo bloco = mmu_espaco_obter_compart(origem, i);
+        se(bloco != 0) {
+            mmu_espaco_def_compart(destino, i, bloco);
+        }
+    }
+}
+
 nulo mmu_espaco_destruir(longo espaco) {
     se(espaco == 0) {
         retorne;
     }
+    mmu_espaco_soltar_compart(espaco);
     paginas_liberar((longo)mmu_espaco_l2(espaco));
     paginas_liberar(espaco);
 }

@@ -1,5 +1,5 @@
 # Neon
-- versão 0.0.3
+- versão 0.0.6
 
 Meu bootloader + kernel feito em FPB.
 
@@ -23,6 +23,9 @@ Meu bootloader + kernel feito em FPB.
 * Primeira etapa própria no Allwinner A33: relógios, RAM DDR3, energia(AXP223) e tela LCD.
 * Sistema completo no tablet A33: carga do kernel pelo microSD, toque, teclado na tela e NC.
 * Programas NE versão 2 com bibliotecas e módulos do kernel(compilados pelo `Makefile` só em ARM64).
+* Área de trabalho com janela, menu, temas, ponteiro e carga da bateria.
+* Arquivos: criar, ler, escrever e apagar.
+* Atualização do sistema com dois espaços(A e B), CRC32 e número de sequência.
 
 # Arquiteturas suportadas:
 * ARM64.
@@ -47,6 +50,8 @@ Meu bootloader + kernel feito em FPB.
 8. A33: I2C(TWI0, 100 kHz, sem interrupção).
 9. Toque Silead GSL1680, por consulta.
 10. Teclado na tela, usado quando não há outro teclado.
+11. Ponteiro VirtIO.
+12. A33: RSB.
 
 ## Bibliotecas
 
@@ -135,6 +140,10 @@ Uma linha aceita até 127 bytes e 16 palavras.
 | `ola` | mostra o número do processo 5 vezes, com meio segundo de intervalo |
 | `argumentos` | mostra os argumentos recebidos |
 | `retangulo` | pinta um retângulo vermelho no meio da tela e espera 3 segundos |
+| `area` | área de trabalho e gerenciador de janelas, até 4 abertas |
+| `contador`, `relogio`, `pintura` | programas com janela, abertos pelos ícones da `area` |
+| `atualizar` | instala a imagem que está na área de atualização |
+| `memoria` | testa a memória compartilhada |
 
 ## Chamadas de sistema
 
@@ -142,9 +151,10 @@ Uma linha aceita até 127 bytes e 16 palavras.
 |------|-------|-------|------------|
 | ler | 63 | 3 | console: 1 byte por vez. Teclado: eventos de 8 bytes. Bloqueia até ter o que ler |
 | escrever | 64 | 4 | console: UART e tela |
-| abrir | 56 | 322 | só os dispositivos de `/disp`, até 16 descritores por processo |
+| abrir | 56 | 322 | arquivos e dispositivos de `/disp`, até 16 descritores por processo |
+| apagar | 35 | 328 | apaga um arquivo |
 | fechar | 57 | 6 | |
-| controlar(`ioctl`) | 29 | 54 | usado pelo vídeo |
+| controlar(`ioctl`) | 29 | 54 | vídeo, console, teclado, ponteiro e sistema |
 | mapear | 222 | 192 | memória anônima(área de 512 KB por processo) ou o quadro de vídeo |
 | desmapear | 215 | 91 | não devolve a memória |
 | sair | 93, 94 | 1, 248 | |
@@ -166,11 +176,26 @@ Os erros voltam como código negativo.
 | `/disp/console` | UART e tela. Já vem aberto nos descritores 0, 1 e 2 |
 | `/disp/teclado` | eventos crus: tipo(2 bytes), código(2 bytes) e valor(4 bytes: 0 soltou, 1 apertou, 2 repetindo) |
 | `/disp/video` | mapear o quadro(32 bits) e controlar |
+| `/disp/ponteiro` | posição e botão do ponteiro |
+| `/disp/memoria` | memória compartilhada: 8 objetos de até 16 MB, em blocos de 2 MB |
 
 | Comando de vídeo | Argumento |
 |------------------|-----------|
 | `0x4E01` atualizar | 4 longos: x, y, largura, altura |
 | `0x4E02` obter o tamanho | recebe 3 longos: largura, altura, bytes por linha |
+
+| Outros comandos | Uso |
+|-----------------|-----|
+| `0x4301` | saber se há tecla no console |
+| `0x4302` | limpar o console |
+| `0x4401` | desligar |
+| `0x4402` | obter a bateria, de 0 a 100 |
+| `0x4403` | obter a sequência da imagem iniciada |
+| `0x4404` | gravar um setor no espaço livre |
+| `0x4405` | ler um setor da imagem nova |
+| `0x4406` | encerrar um filho |
+| `0x4B01` | mostrar ou esconder o teclado na tela |
+| `0x5001` | obter o ponteiro |
 
 O argumento de controlar precisa apontar para 32 bytes válidos.
 
@@ -190,10 +215,13 @@ Os programas leem com `arg_contar()` e `arg_obter(i)`, de `biblis/args.fpb`. Por
 
 | Setor | Conteúdo |
 |-------|----------|
-| 0 | bootloader |
-| 512 | kernel(NE) |
-| depois do kernel | módulos, em um `tar` no formato `ustar` |
-| depois dos módulos | programas, em um `tar` no formato `ustar` |
+| 0 | bootloader(até o setor 511) |
+| 5120 a 6143 | área de arquivos |
+| 6144 | espaço A |
+| 14336 | espaço B |
+| 22528 | área de atualização(`make enviar`) |
+
+Cada espaço tem o kernel(completado até o setor), os módulos e os programas, nos dois últimos casos em `tar` no formato `ustar`. Tamanho máximo: 8192 setores. No cabeçalho, a posição 20 guarda o CRC32, a 24 o tamanho e a 28 a sequência.
 
 Para criar um programa, faça `sistema/programas/nome.fpb` e coloque `nome` em `PROGRAMAS` no `Makefile`.
 
@@ -262,7 +290,7 @@ nucleo/
     processos/ processos, escalonador e carga de programas
 sistema/
     biblis/ args, linha e sistema
-    programas/ nc, ola, argumentos e retangulo
+    programas/ nc, ola, argumentos, retangulo, area e atualizar
     teclado/ ABNT2 e teclado na tela
     tela/ cores, fonte, gráficos, texto e UTF-8
 ```
@@ -273,9 +301,10 @@ Para outra CPU: crie `nucleo/cpu/<arq>/` com as mesmas funções `cpu_*` e `mmu_
 
 * No A33 não há UART: as mensagens do kernel saem na tela.
 * No A33 o microSD é somente leitura pelo kernel.
-* No A33 há uma trava intermitente na entrada do NC, na troca de tabela de páginas. A causa não foi encontrada.
 * Um núcleo de processador.
-* No máximo 8 processos.
+* No máximo 16 processos.
+* Cada processo tem um bloco fixo de 2 MB.
+* Desmapear não devolve a memória.
+* Sem processo pronto, os dispositivos são consultados a cada 10 ms.
 * Registradores de ponto flutuante não são salvos na troca de processo.
-* Sistema de arquivos só para carregar programas, somente leitura.
 * Pilhas fixas: 16 KB no bootloader, 64 KB no kernel.

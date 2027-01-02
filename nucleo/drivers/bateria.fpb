@@ -1,0 +1,21 @@
+// nucleo/drivers/bateria.fpb
+// carga da bateria. Não conhece o dispositivo
+#classe Bateria {
+    // 0 a 100, ou -1 se não der pra saber
+    int percentual() {
+        retorne -1;
+    }
+}
+
+estatico Bateria* bateria_principal;
+
+nulo bateria_def(Bateria* b) {
+    bateria_principal = b;
+}
+
+int bateria_obter() {
+    se(bateria_principal == nulo) {
+        retorne -1;
+    }
+    retorne bateria_principal.percentual();
+}

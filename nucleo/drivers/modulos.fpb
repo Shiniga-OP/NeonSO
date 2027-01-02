@@ -15,6 +15,11 @@
 #incluir "dtb.fpb"
 #incluir "i2c.fpb"
 #incluir "allwinner/disco_sunxi.fpb"
+#se(__ARM32__)
+    #incluir "../cpu/arm32/mmu_arm32.fpb"
+#senao
+    #incluir "../cpu/arm64/mmu_arm64.fpb"
+#sefim
 #incluir "../../sistema/tela/texto.fpb"
 
 longo sunxi_ccu_obter() {
@@ -60,6 +65,9 @@ longo modulo_simbolo(car* nome) {
     SIMBOLO(con_reservar)
     SIMBOLO(ponteiro_def)
     SIMBOLO(ponteiro_procurar)
+    SIMBOLO(dispositivo_e)
+    SIMBOLO(mmu_mapear_dispositivo)
+    SIMBOLO(mmu_sem_cache)
     retorne 0;
 }
 
@@ -89,6 +97,23 @@ longo modulo_ligar(int* h, car* entrada) {
     por(longo k = 0; k < h[8]; k++) {
         destino[h[7] + k] = origem[h[6] + k];
     }
+    // teste: confere a cópia e mostra onde o módulo ficou
+    int erros = 0;
+    por(longo k = 0; k < h[6]; k++) {
+        se(destino[k] != origem[k]) {
+            erros++;
+        }
+    }
+    por(longo k = 0; k < h[8]; k++) {
+        se(destino[h[7] + k] != origem[h[6] + k]) {
+            erros++;
+        }
+    }
+    escrever_tex("  em 0x");
+    escrever_hex(bloco);
+    escrever_tex(", erros na cópia: ");
+    escrever_decimal(erros);
+    escrever_tex("\n");
     int* s = (int*)ne2_simbolos(h);
     por(int r = 0; r < h[12]; r++) {
         longo rel = ne2_relocacoes(h) + r * 16;
@@ -151,7 +176,20 @@ nulo modulos_carregar() {
             entrada[n + k] = sufixo[k];
         }
         int* h = (int*)(pos + 512);
-        se(tam < 64 || h[0] != 0x0200454E || h[4] != 2 || modulo_ligar(h, entrada) != 0) {
+        // teste: nome e soma do arquivo, que tem que ser igual em toda partida
+        byte* dados = (byte*)(pos + 512);
+        longo soma = 0;
+        por(longo k = 0; k < tam; k++) {
+            soma = (soma * 31 + (dados[k] & 255)) & 0xFFFFFFFFL;
+        }
+        escrever_tex(cab);
+        escrever_tex(": soma 0x");
+        escrever_hex(soma);
+        escrever_tex("\n");
+        // teste: sem I2C na árvore(Napoli), o toque não é carregado. No A33 carrega normal
+        se(i2c_procurar() == nulo && texcomp(entrada, "toque_sunxi_registrar") == 1) {
+            escrever_tex("toque_sunxi.ne: pulado, sem I2C\n");
+        } senao se(tam < 64 || h[0] != 0x0200454E || h[4] != 2 || modulo_ligar(h, entrada) != 0) {
             escrever_tex("[módulo]: não carregou ");
             escrever_tex(cab);
             escrever_tex("\n");

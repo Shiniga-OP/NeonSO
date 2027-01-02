@@ -1,0 +1,57 @@
+// sistema/programas/pintura.fpb
+// clique ou arraste para pintar, a tecla "c" limpa
+#incluir "../biblis/janela.fpb"
+
+nulo limpar_desenho() {
+    graf_retangulo(0, 0, graf_largura, graf_altura, (int)0xFFFFFFFFL);
+    graf_texto("C: limpar", 8, 8, 1, (int)0xFF000000L);
+}
+
+// último ponto pintado
+estatico int antes_x;
+estatico int antes_y;
+
+// pinta do último ponto até (x, y), porque o ponteiro pula entre uma leitura e outra
+nulo tracar(int x, int y) {
+    int dx = x - antes_x;
+    int dy = y - antes_y;
+    int passos = (dx < 0) ? 0 - dx : dx;
+    int altura = (dy < 0) ? 0 - dy : dy;
+    se(altura > passos) {
+        passos = altura;
+    }
+    por(int i = 1; i <= passos; i++) {
+        graf_retangulo(antes_x + dx * i / passos - 4, antes_y + dy * i / passos - 4, 8, 8, (int)0xFF0A55D0L);
+    }
+    antes_x = x;
+    antes_y = y;
+}
+
+nulo inicio() {
+    se(janela_iniciar() != 0) {
+        retorne;
+    }
+    int[4] ev;
+    limpar_desenho();
+    janela_atualizar();
+    enquanto(1 == 1) {
+        se(janela_evento(ev) == 1) {
+            se(ev[0] == EV_CLIQUE || ev[0] == EV_ARRASTE) {
+                // um clique começa um traço novo
+                se(ev[0] == EV_CLIQUE) {
+                    antes_x = ev[1];
+                    antes_y = ev[2];
+                    graf_retangulo(ev[1] - 4, ev[2] - 4, 8, 8, (int)0xFF0A55D0L);
+                }
+                tracar(ev[1], ev[2]);
+                janela_atualizar();
+            }
+            se(ev[0] == EV_TECLA && ev[3] == 'c') {
+                limpar_desenho();
+                janela_atualizar();
+            }
+        } senao {
+            janela_dormir();
+        }
+    }
+}

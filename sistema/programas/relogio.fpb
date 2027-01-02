@@ -1,0 +1,38 @@
+// sistema/programas/relogio.fpb
+// tempo desde a inicialização, em minutos e segundos
+#incluir "../biblis/janela.fpb"
+
+nulo desenhar(longo segundos) {
+    car[24] t;
+    graf_retangulo(0, 0, graf_largura, graf_altura, cor_janela);
+    graf_texto("Ligado ha", 24, 24, 2, cor_texto);
+    numero_tex(segundos / 60, t);
+    graf_texto(t, 24, 80, 5, cor_texto);
+    graf_texto("min", 240, 100, 2, cor_texto);
+    numero_tex(segundos % 60, t);
+    graf_texto(t, 24, 140, 5, cor_texto);
+    graf_texto("s", 240, 160, 2, cor_texto);
+    janela_atualizar();
+}
+
+nulo inicio() {
+    se(janela_iniciar() != 0) {
+        retorne;
+    }
+    int[4] ev;
+    longo anterior = -1;
+    enquanto(1 == 1) {
+        longo agora = tempo_segundos();
+        int mudou = 0;
+        enquanto(janela_evento(ev) == 1) {
+            se(ev[0] == EV_TEMA) {
+                mudou = 1;
+            }
+        }
+        se(agora != anterior || mudou == 1) {
+            anterior = agora;
+            desenhar(agora);
+        }
+        janela_dormir();
+    }
+}

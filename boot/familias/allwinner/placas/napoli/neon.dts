@@ -1,0 +1,44 @@
+/dts-v1/;
+
+// Napoli NPL-7092TB(Allwinner A23): o mínimo que o kernel lê, ainda sem o toque
+/ {
+    #address-cells = <1>;
+    #size-cells = <1>;
+
+    memory@40000000 {
+        device_type = "memory";
+        reg = <0x40000000 0x20000000>;
+    };
+
+    gic@1c81000 {
+        compatible = "arm,cortex-a15-gic";
+        reg = <0x01c81000 0x1000>, <0x01c82000 0x2000>;
+    };
+
+    // chip de energia AXP223, pelo barramento RSB
+    rsb@1f03400 {
+        compatible = "allwinner,sun8i-a23-rsb";
+        reg = <0x01f03400 0x400>;
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        pmic@3a3 {
+            compatible = "x-powers,axp223";
+            reg = <0x3a3>;
+        };
+    };
+
+    mmc@1c0f000 {
+        compatible = "allwinner,sun7i-a20-mmc";
+        reg = <0x01c0f000 0x1000>;
+    };
+
+    framebuffer@41000000 {
+        compatible = "simple-framebuffer";
+        reg = <0x41000000 0x177000>;
+        width = <800>;
+        height = <480>;
+        stride = <3200>;
+        format = "x8r8g8b8";
+    };
+};

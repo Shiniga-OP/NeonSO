@@ -3,6 +3,7 @@
 #incluir "../../plataforma.fpb"
 #incluir "../../nucleo/drivers/terminal.fpb"
 #incluir "../../nucleo/drivers/disco.fpb"
+#incluir "crc32.fpb"
 
 @alinhado(512)
 estatico byte[512] ne_buf;
@@ -10,9 +11,9 @@ estatico byte[512] ne_buf;
 estatico longo ne_entrada;
 
 // copia o tar dos módulos para a RAM, um arquivo por vez, até o cabeçalho vazio
-nulo carregar_modulos() {
+nulo carregar_modulos(longo base) {
     longo destino = modulos_inicio();
-    longo setor = modulos_setor();
+    longo setor = modulos_setor(base);
     car* cab = (car*)destino;
     Disco* d = disco_procurar();
     enquanto(d.ler_setores(setor, 1L, (longo)cab) == 0) {
@@ -30,33 +31,57 @@ nulo carregar_modulos() {
     escrever_tex("[ERRO]: falha ao ler os módulos\n");
 }
 
-// carrega o kernel(cabeçalho NE em KERNEL_SETOR) em KERNEL_INICIO. 0 = ok
-int carregar_kernel() {
-    Disco* d = disco_procurar();
-    se(d == nulo) {
-        escrever_tex("[ERRO]: disco não encontrado\n");
+// lê o cabeçalho do espaço em ne_buf. 0 = ok
+// cabeçalho: h[1] tamanho do kernel, h[5] CRC32, h[6] bytes no espaço, h[7] sequência
+int espaco_cabecalho(Disco* d, longo base) {
+    se(d.ler_setores(base, 1L, (longo)ne_buf) != 0) {
         retorne 1;
     }
-    d.iniciar();
-    se(d.ler_setores(KERNEL_SETOR, 1L, (longo)ne_buf) != 0) {
-        escrever_tex("[ERRO]: falha ao ler o cabeçalho NE\n");
-        retorne 1;
-    }
+    int* h = (int*)ne_buf;
     // assinatura "NE\0\1"
-    se(ne_buf[0] != 0x4E) {
-        escrever_tex("[ERRO]: assinatura NE inválida\n");
+    se(h[0] != 0x0100454E) {
         retorne 1;
     }
-    se(ne_buf[1] != 0x45) {
-        escrever_tex("[ERRO]: assinatura NE inválida\n");
+    se(h[1] < 32 || h[6] < h[1] || h[6] > ESPACO_SETORES * 512L) {
         retorne 1;
     }
-    se(ne_buf[2] != 0) {
-        escrever_tex("[ERRO]: assinatura NE inválida\n");
+    retorne 0;
+}
+
+// confere o CRC32 do kernel e dos módulos, setor por setor. 0 = ok
+int espaco_conferir(Disco* d, longo base) {
+    se(espaco_cabecalho(d, base) != 0) {
         retorne 1;
     }
-    se(ne_buf[3] != 1) {
-        escrever_tex("[ERRO]: assinatura NE inválida\n");
+    int* h = (int*)ne_buf;
+    longo esperado = ((longo)h[5]) & 0xFFFFFFFFL;
+    longo falta = h[6];
+    // o campo do CRC entra zerado na conta
+    h[5] = 0;
+    longo crc = 0;
+    longo setor = base;
+    enquanto(falta > 0) {
+        se(setor != base && d.ler_setores(setor, 1L, (longo)ne_buf) != 0) {
+            retorne 1;
+        }
+        longo n = falta;
+        se(n > 512) {
+            n = 512;
+        }
+        crc = crc32(crc, ne_buf, n);
+        falta = falta - n;
+        setor++;
+    }
+    se(crc != esperado) {
+        retorne 1;
+    }
+    retorne 0;
+}
+
+// carrega o kernel do espaço em KERNEL_INICIO. 0 = ok
+int carregar_espaco(Disco* d, longo base) {
+    se(espaco_conferir(d, base) != 0 || espaco_cabecalho(d, base) != 0) {
+        escrever_tex("[ERRO]: espaço inválido ou corrompido\n");
         retorne 1;
     }
     int* ne32 = (int*)ne_buf;
@@ -69,11 +94,46 @@ int carregar_kernel() {
     escrever_tex(" bytes\n[disco]: entrada: 0x");
     escrever_hex(entrada);
     escrever_tex("\n");
-    se(d.ler_setores(KERNEL_SETOR, setores, KERNEL_INICIO) != 0) {
+    se(d.ler_setores(base, setores, KERNEL_INICIO) != 0) {
         escrever_tex("[ERRO]: falha ao ler o kernel\n");
         retorne 1;
     }
+    // para o núcleo saber qual espaço foi iniciado
+    int* carregado = (int*)KERNEL_INICIO;
+    carregado[5] = (int)base;
     ne_entrada = entrada;
     escrever_tex("[disco]: kernel carregado\n");
+    retorne 0;
+}
+
+// tenta o espaço de maior sequência e depois o outro. Devolve o setor carregado, ou 0
+longo carregar_kernel() {
+    Disco* d = disco_procurar();
+    se(d == nulo) {
+        escrever_tex("[ERRO]: disco não encontrado\n");
+        retorne 0;
+    }
+    d.iniciar();
+    longo primeiro = KERNEL_SETOR;
+    longo segundo = KERNEL_SETOR + ESPACO_SETORES;
+    int* h = (int*)ne_buf;
+    int seq_a = 0;
+    int seq_b = 0;
+    se(espaco_cabecalho(d, primeiro) == 0) {
+        seq_a = h[7];
+    }
+    se(espaco_cabecalho(d, segundo) == 0) {
+        seq_b = h[7];
+    }
+    se(seq_b > seq_a) {
+        primeiro = segundo;
+        segundo = KERNEL_SETOR;
+    }
+    se(carregar_espaco(d, primeiro) == 0) {
+        retorne primeiro;
+    }
+    se(carregar_espaco(d, segundo) == 0) {
+        retorne segundo;
+    }
     retorne 0;
 }
